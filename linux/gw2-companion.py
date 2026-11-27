@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """GW2 Companion — Linux wrapper around web/index.html (macOS: see macos/main.swift).
 
 Provides the same native bridge as the macOS app: a window (optionally kept on top),

@@ -57,6 +57,12 @@ Both shells expose the same bridge (`window.webkit.messageHandlers.gw2c`), so th
 
 CI (`.github/workflows/ci.yml`) checks the JavaScript, builds the macOS app, and starts the Linux app headless (`--selftest`). The self-test checks that the timers render, the native fetch works, and caches get saved.
 
+## Licence
+
+The app's own code (everything in `web/`, `macos/`, `linux/` and the build files) is free software under the [GNU General Public License v3.0 or later](LICENSE). You can use, change and share it, but versions you distribute must stay under the GPL with their source available.
+
+The bundled `data/wiki-events.json` isn't ours. It comes from the Guild Wars 2 Wiki, whose community content is under the [GNU FDL 1.3](https://www.gnu.org/licenses/fdl-1.3.html). Game names, text and other ArenaNet material remain ArenaNet's and NCSoft's.
+
 ## Data sources
 
 - Event schedule and mastery locations: [Guild Wars 2 Wiki](https://wiki.guildwars2.com). A copy of the schedule ships in `data/wiki-events.json` for offline starts.

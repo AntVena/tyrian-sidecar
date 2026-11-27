@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // GW2 Companion — native macOS wrapper around web/index.html (Linux: see linux/gw2-companion.py).
 // Provides: a real window (optionally always on top), macOS notifications, clipboard,
 // opening links in the default browser, settings/cache files, and a live refresh of the

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /* Trading Post: seasonal investment ideas + steady (non-seasonal) flips.
    Uses DataWars2 (api.datawars2.ie, CORS-open): one request gives every item's daily averages
    for a date, so we keep ~2 years of WEEKLY snapshots (mid price) for actively traded items and

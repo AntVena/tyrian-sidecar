@@ -1,4 +1,5 @@
 #!/bin/zsh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Builds "GW2 Companion.app" and installs it to /Applications.
 #   ./macos/build.sh             build + install
 #   ./macos/build.sh --no-install  build only (into build/)

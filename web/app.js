@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 /* GW2 Companion — event timers + missing mastery points.
    Runs inside the native wrapper (macos/main.swift or linux/gw2-companion.py); also works in a normal
    browser for testing (settings then fall back to localStorage). */

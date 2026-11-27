@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Installs GW2 Companion for the current user (no root needed):
 #   ~/.local/share/gw2-companion/   app files
 #   ~/.local/bin/gw2-companion      launcher

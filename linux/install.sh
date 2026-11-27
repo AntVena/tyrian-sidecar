@@ -1,13 +1,13 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Installs GW2 Companion for the current user (no root needed):
-#   ~/.local/share/gw2-companion/   app files
-#   ~/.local/bin/gw2-companion      launcher
+# Installs Tyrian Sidecar for the current user (no root needed):
+#   ~/.local/share/tyrian-sidecar/   app files
+#   ~/.local/bin/tyrian-sidecar      launcher
 #   ~/.local/share/applications/    menu entry
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 DATA=${XDG_DATA_HOME:-$HOME/.local/share}
-DEST="$DATA/gw2-companion"
+DEST="$DATA/tyrian-sidecar"
 
 if ! python3 -c "import gi; gi.require_version('Gtk','3.0')
 try: gi.require_version('WebKit2','4.1')
@@ -19,19 +19,21 @@ except ValueError: gi.require_version('WebKit2','4.0')" 2>/dev/null; then
   exit 1
 fi
 
+# remove an install under the app's earlier name
+rm -rf "$DATA/gw2-companion" "$HOME/.local/bin/gw2-companion" "$DATA/applications/gw2-companion.desktop"
 mkdir -p "$DEST" "$HOME/.local/bin" "$DATA/applications"
 rm -rf "$DEST/web" "$DEST/data" "$DEST/linux"
 cp -R "$ROOT/web" "$ROOT/data" "$ROOT/linux" "$DEST/"
-chmod +x "$DEST/linux/gw2-companion.py"
-ln -sf "$DEST/linux/gw2-companion.py" "$HOME/.local/bin/gw2-companion"
-cat > "$DATA/applications/gw2-companion.desktop" <<DESKTOP
+chmod +x "$DEST/linux/tyrian-sidecar.py"
+ln -sf "$DEST/linux/tyrian-sidecar.py" "$HOME/.local/bin/tyrian-sidecar"
+cat > "$DATA/applications/tyrian-sidecar.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
-Name=GW2 Companion
+Name=Tyrian Sidecar
 Comment=Guild Wars 2 event timers, missing masteries and Trading Post ideas
-Exec=$DEST/linux/gw2-companion.py
+Exec=$DEST/linux/tyrian-sidecar.py
 Icon=applications-games
 Terminal=false
 Categories=Game;Utility;
 DESKTOP
-echo "Installed. Start it from your app menu, or run: gw2-companion"
+echo "Installed. Start it from your app menu, or run: tyrian-sidecar"

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// GW2 Companion — native macOS wrapper around web/index.html (Linux: see linux/gw2-companion.py).
+// Tyrian Sidecar — native macOS wrapper around web/index.html (Linux: see linux/tyrian-sidecar.py).
 // Provides: a real window (optionally always on top), macOS notifications, clipboard,
 // opening links in the default browser, settings/cache files, and a live refresh of the
 // GW2 Wiki event-timer schedule (fetched natively, so no CORS issues).
@@ -7,8 +7,12 @@ import AppKit
 import WebKit
 
 let supportDir: URL = {
-    let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("GW2Companion", isDirectory: true)
+    let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    let u = base.appendingPathComponent("TyrianSidecar", isDirectory: true)
+    let old = base.appendingPathComponent("GW2Companion", isDirectory: true)   // the app's earlier name
+    if !FileManager.default.fileExists(atPath: u.path), FileManager.default.fileExists(atPath: old.path) {
+        try? FileManager.default.moveItem(at: old, to: u)
+    }
     try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
     return u
 }()
@@ -53,7 +57,7 @@ final class NativeAsk: NSObject, WKScriptMessageHandlerWithReply {
             replyHandler(nil, "URL not allowed"); return
         }
         var req = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
-        req.setValue("GW2Companion/1.0 (personal macOS app)", forHTTPHeaderField: "User-Agent")
+        req.setValue("TyrianSidecar/1.0 (personal macOS app)", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: req) { data, resp, err in
             let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             let text = data.flatMap { String(data: $0, encoding: .utf8) }
@@ -104,13 +108,13 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 760),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
-        window.title = "GW2 Companion"
+        window.title = "Tyrian Sidecar"
         window.minSize = NSSize(width: 340, height: 400)
         window.backgroundColor = NSColor(red: 0.086, green: 0.09, blue: 0.106, alpha: 1)
         window.contentView = web
         window.delegate = self
-        window.setFrameAutosaveName("GW2CompanionMain")
-        if !window.setFrameUsingName("GW2CompanionMain") {
+        window.setFrameAutosaveName("TyrianSidecarMain")
+        if !window.setFrameUsingName("TyrianSidecarMain") {
             // first run: park it on the right edge of the main screen
             if let vf = NSScreen.main?.visibleFrame {
                 window.setFrame(NSRect(x: vf.maxX - 450, y: vf.minY + 20, width: 440, height: min(800, vf.height - 40)), display: false)
@@ -132,7 +136,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     // Live schedule from the wiki; cached for offline starts.
     func refreshWikiData() {
         var req = URLRequest(url: wikiDataURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-        req.setValue("GW2Companion/1.0 (personal macOS app)", forHTTPHeaderField: "User-Agent")
+        req.setValue("TyrianSidecar/1.0 (personal macOS app)", forHTTPHeaderField: "User-Agent")
         URLSession.shared.dataTask(with: req) { data, resp, _ in
             guard let data, (resp as? HTTPURLResponse)?.statusCode == 200,
                   let text = String(data: data, encoding: .utf8), isEventJSON(text) else { return }
@@ -190,8 +194,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "Reload", action: #selector(reload), keyEquivalent: "r").target = self
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hide GW2 Companion", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        appMenu.addItem(withTitle: "Quit GW2 Companion", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Hide Tyrian Sidecar", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Quit Tyrian Sidecar", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         // Edit menu so copy/paste work in the API-key field
         let editItem = NSMenuItem(); main.addItem(editItem)

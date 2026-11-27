@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""GW2 Companion — Linux wrapper around web/index.html (macOS: see macos/main.swift).
+"""Tyrian Sidecar — Linux wrapper around web/index.html (macOS: see macos/main.swift).
 
 Provides the same native bridge as the macOS app: a window (optionally kept on top),
 desktop notifications, clipboard, opening links in the default browser, settings/cache
@@ -29,21 +29,24 @@ for _v in ("4.1", "4.0"):
     except ValueError:
         continue
 else:
-    sys.exit("GW2 Companion needs WebKitGTK (gir1.2-webkit2-4.1). See README.md for install commands.")
+    sys.exit("Tyrian Sidecar needs WebKitGTK (gir1.2-webkit2-4.1). See README.md for install commands.")
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 WEB = os.path.join(ROOT, "web")
 BUNDLED_EVENTS = os.path.join(ROOT, "data", "wiki-events.json")
 SUPPORT = os.environ.get("GW2C_CONFIG_DIR") or os.path.join(
-    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "gw2-companion")
+    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "tyrian-sidecar")
+_OLD = os.path.join(os.path.dirname(SUPPORT), "gw2-companion")   # the app's earlier name
+if not os.environ.get("GW2C_CONFIG_DIR") and not os.path.exists(SUPPORT) and os.path.isdir(_OLD):
+    os.rename(_OLD, SUPPORT)
 os.makedirs(SUPPORT, mode=0o700, exist_ok=True)
 SETTINGS = os.path.join(SUPPORT, "settings.json")
 EVENT_CACHE = os.path.join(SUPPORT, "wiki-events.json")
 WINDOW_STATE = os.path.join(SUPPORT, "window.json")
 WIKI_DATA = "https://wiki.guildwars2.com/index.php?title=Widget:Event_timer/data.json&action=raw"
 ALLOWED_HOSTS = {"wiki.guildwars2.com", "api.guildwars2.com"}
-UA = "GW2Companion/1.0 (personal desktop app)"
+UA = "TyrianSidecar/1.0 (personal desktop app)"
 SELFTEST = "--selftest" in sys.argv
 
 
@@ -141,9 +144,9 @@ SELFTEST_JS = """
 """
 
 
-class Companion(Gtk.Application):
+class Sidecar(Gtk.Application):
     def __init__(self):
-        super().__init__(application_id="local.gw2mac.companion", flags=Gio.ApplicationFlags.NON_UNIQUE)
+        super().__init__(application_id="local.tyriansidecar.app", flags=Gio.ApplicationFlags.NON_UNIQUE)
         self.win = self.web = None
         self.exit_code = 0
 
@@ -164,7 +167,7 @@ class Companion(Gtk.Application):
         self.web.connect("decide-policy", self.on_policy)
         self.web.connect("load-changed", self.on_load)
 
-        self.win = Gtk.ApplicationWindow(application=self, title="GW2 Companion")
+        self.win = Gtk.ApplicationWindow(application=self, title="Tyrian Sidecar")
         self.win.set_size_request(340, 400)
         st = self.load_window_state()
         self.win.set_default_size(st.get("w", 440), st.get("h", 760))
@@ -316,7 +319,7 @@ class Companion(Gtk.Application):
 
     def notify(self, title, body):
         if shutil.which("notify-send"):
-            subprocess.Popen(["notify-send", "--app-name=GW2 Companion", title, body])
+            subprocess.Popen(["notify-send", "--app-name=Tyrian Sidecar", title, body])
         else:
             n = Gio.Notification.new(title)
             n.set_body(body)
@@ -341,6 +344,6 @@ class Companion(Gtk.Application):
 
 
 if __name__ == "__main__":
-    app = Companion()
+    app = Sidecar()
     app.run([sys.argv[0]])
     sys.exit(app.exit_code)

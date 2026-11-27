@@ -21,4 +21,4 @@ jobs:
       - name: Self-test (loads the page headless, checks timers, native fetch and cache writes)
         env:
           GW2C_CONFIG_DIR: ${{ runner.temp }}/gw2c
-        run: dbus-run-session -- xvfb-run -a ~/.local/bin/gw2-companion --selftest
+        run: dbus-run-session -- xvfb-run -a ~/.local/bin/tyrian-sidecar --selftest

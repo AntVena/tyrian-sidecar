@@ -1,6 +1,6 @@
-# GW2 Companion
+# Tyrian Sidecar
 
-A small desktop window to keep next to Guild Wars 2, with some of what Blish HUD offers on Windows. It runs on **macOS** and **Linux** and doesn't touch the game itself.
+A lightweight desktop window to keep next to Guild Wars 2, with some of what Blish HUD offers on Windows. It runs on **macOS** and **Linux** and doesn't touch the game itself.
 
 - **Timers**: world bosses, map metas, festivals and more from the GW2 Wiki schedule. Each event shows its start, end and when to start grouping, with the closest waypoint (click to copy it into chat). Filter by expansion and type (several at once). ★ events can send you a desktop alert. Alerts can be turned off or muted for an hour or four, several at once arrive as one notification, and restarting the app never repeats one.
 - **Mastery**: your missing mastery points, grouped by region, with where to find each one and the waypoint to get there. Needs a GW2 API key with the `account` and `progression` permissions.
@@ -16,7 +16,7 @@ Needs the Xcode command line tools (`xcode-select --install`).
 ./macos/build.sh
 ```
 
-This builds `GW2 Companion.app` and installs it to `/Applications`. Use `--no-install` to only build into `build/`.
+This builds `Tyrian Sidecar.app` and installs it to `/Applications`. Use `--no-install` to only build into `build/`.
 
 ### Linux
 
@@ -34,7 +34,7 @@ Then install for your user (no root needed):
 ./linux/install.sh
 ```
 
-Start **GW2 Companion** from your app menu, or run `gw2-companion`. To run it straight from the repo instead: `./linux/gw2-companion.py`.
+Start **Tyrian Sidecar** from your app menu, or run `tyrian-sidecar`. To run it straight from the repo instead: `./linux/tyrian-sidecar.py`.
 
 "On top" uses the window manager's keep-above hint. It works on X11 and most Wayland desktops, but some Wayland compositors ignore it.
 
@@ -42,7 +42,7 @@ Start **GW2 Companion** from your app menu, or run `gw2-companion`. To run it st
 
 | | macOS | Linux |
 | --- | --- | --- |
-| Settings and caches | `~/Library/Application Support/GW2Companion/` | `~/.config/gw2-companion/` |
+| Settings and caches (moved automatically from the old `GW2Companion` / `gw2-companion` folder) | `~/Library/Application Support/TyrianSidecar/` | `~/.config/tyrian-sidecar/` |
 
 Files are readable only by you (mode 600). If something breaks inside the app window, the last few script errors are kept in `errors.json` in the same folder. Your API key stays in the settings file and is only ever sent to `api.guildwars2.com`.
 
@@ -51,7 +51,7 @@ Files are readable only by you (mode 600). If something breaks inside the app wi
 The interface is a plain web page in `web/` (`app.js` for timers and mastery, `tp.js` for the Trading Post). A thin native shell shows it in a window and adds what a web page can't do on its own: notifications, clipboard, opening links, saving files, and fetching from the GW2 Wiki (which blocks browser requests).
 
 - `macos/main.swift`: AppKit + WKWebView
-- `linux/gw2-companion.py`: GTK 3 + WebKitGTK
+- `linux/tyrian-sidecar.py`: GTK 3 + WebKitGTK
 
 It's built to stay light next to the game. Only small data loads at startup: the Mastery and Trading Post data is read from disk when you first open those tabs. The timer list is rebuilt once a minute, with only the countdowns updated in between, and nothing is drawn while the window is hidden. The Trading Post price history is saved only after a refresh, and order-size estimates go in their own small file.
 

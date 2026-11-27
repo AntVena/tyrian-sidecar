@@ -10,6 +10,30 @@ const hasNative = !!(window.webkit && window.webkit.messageHandlers && window.we
 function native(cmd, extra) {
   if (hasNative) window.webkit.messageHandlers.gw2c.postMessage(Object.assign({ cmd }, extra || {}));
 }
+// Ask the native shell for something and wait for the answer (fetch, readCache).
+function nativeAsk(msg) {
+  const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gw2ask;
+  if (h) return h.postMessage(msg);                       // macOS: reply-capable handler
+  if (window.GW2C_ASK) return window.GW2C_ASK(msg);       // Linux: id-matched reply
+  return Promise.reject(new Error('no native shell'));
+}
+// Big caches stay on disk until a tab needs them (nothing heavy is loaded at startup).
+const CACHE = {};
+async function loadCache(name, lsKey) {
+  if (name in CACHE) return CACHE[name];
+  let v = null;
+  try {
+    if (hasNative) { const t = await nativeAsk({ cmd: 'readCache', name }); v = t ? JSON.parse(t) : null; }
+    else v = JSON.parse(localStorage.getItem(lsKey) || 'null');
+  } catch { v = null; }
+  return (CACHE[name] = v);
+}
+function saveCache(name, lsKey, value) {
+  CACHE[name] = value;
+  const s = JSON.stringify(value);
+  if (hasNative) native('saveCache', { name, data: s });
+  else try { localStorage.setItem(lsKey, s); } catch { /* too big for localStorage: fine for testing */ }
+}
 const store = {
   settings: BOOT.settings || (() => { try { return JSON.parse(localStorage.getItem('gw2c.settings') || '{}'); } catch { return {}; } })(),
   save() {
@@ -18,9 +42,22 @@ const store = {
   },
 };
 const S = store.settings;
+// Keep the last few script errors in errors.json (next to settings) so problems inside the app
+// window can be diagnosed without a debugger.
+const ERRS = [];
+function logError(msg) {
+  ERRS.push({ at: new Date().toISOString(), msg: String(msg).slice(0, 500) });
+  ERRS.splice(0, ERRS.length - 20);
+  if (hasNative) native('saveCache', { name: 'errors', data: JSON.stringify(ERRS) });
+}
+window.addEventListener('error', (e) => logError(`${e.message} @ ${(e.filename || '').split('/').pop()}:${e.lineno}`));
+window.addEventListener('unhandledrejection', (e) => logError('unhandled: ' + ((e.reason && (e.reason.stack || e.reason.message)) || e.reason)));
+let lastRender = 0, lastAlertCheck = 0;   // timer tick bookkeeping (see tick())
 S.starred = S.starred || {};          // "eventKey/segKey" -> true
 S.hiddenMetas = S.hiddenMetas || null; // array of event keys hidden in the timer list
 S.alertLead = S.alertLead || 5;
+S.alertMode = S.alertMode || 'on';    // 'on' | 'off' | 'mute' (until S.alertMuteUntil)
+S.alerted = S.alerted || {};          // "event@start" -> start ms: already notified, survives restarts
 // multi-select filters (older versions kept a single choice)
 S.expSel = S.expSel || (S.expOnly ? [S.expOnly] : []); delete S.expOnly;
 S.typeSel = S.typeSel || (S.typeOnly ? [S.typeOnly] : []); delete S.typeOnly;
@@ -63,6 +100,7 @@ document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () 
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === b.dataset.tab));
   S.tab = b.dataset.tab; store.save();
   if (b.dataset.tab === 'mastery') masteryAutoLoad();
+  if (b.dataset.tab === 'timers') renderTimers();
   if (b.dataset.tab === 'tp' && window.tpOpen) window.tpOpen();
 }));
 
@@ -169,6 +207,27 @@ $('#ev-starred-only').addEventListener('change', (e) => { S.starredOnly = e.targ
 $('#alert-lead').value = String(S.alertLead);
 $('#alert-lead').addEventListener('change', (e) => { S.alertLead = e.target.value === 'g' ? 'g' : +e.target.value; store.save(); renderTimers(); });
 $('#test-alert').addEventListener('click', () => notify('GW2: Test alert', 'Alerts are working.'));
+// Notifications: on, muted for a while, or off.
+const alertsMuted = () => S.alertMode === 'off' || (S.alertMode === 'mute' && Date.now() < (S.alertMuteUntil || 0));
+function paintAlertMode() {
+  if (S.alertMode === 'mute' && Date.now() >= (S.alertMuteUntil || 0)) { S.alertMode = 'on'; store.save(); }
+  const sel = $('#alert-mode');
+  sel.value = S.alertMode === 'mute' ? '' : S.alertMode;
+  if (S.alertMode === 'mute' && !sel.value) {
+    // show the remaining mute as its own option so the select reads correctly
+    let o = sel.querySelector('option[data-muted]');
+    if (!o) { o = document.createElement('option'); o.dataset.muted = '1'; o.value = ''; sel.prepend(o); }
+    o.textContent = `🔕 Muted until ${fmtLocal(S.alertMuteUntil)}`; sel.value = '';
+  } else sel.querySelector('option[data-muted]')?.remove();
+  document.querySelector('.alert-lead-wrap').classList.toggle('dim', alertsMuted());
+}
+$('#alert-mode').addEventListener('change', (e) => {
+  const v = e.target.value;
+  if (v === 'on' || v === 'off') S.alertMode = v;
+  else if (v) { S.alertMode = 'mute'; S.alertMuteUntil = Date.now() + +v * 6e4; }
+  store.save(); paintAlertMode();
+});
+paintAlertMode();
 
 // one colour per expansion / release (wiki category names), in release order
 const EXPANSIONS = [
@@ -266,8 +325,8 @@ function liHTML(o, now, isNow) {
   const lead = groupLead(o), groupAt = o.s - lead * 6e4;
   const dur = Math.round((o.e - o.s) / 6e4);
   const when = isNow
-    ? `<div class="lbl">ends in</div><div class="cd">${fmtCountdown(o.e - now)}</div>`
-    : `<div class="lbl">starts in</div><div class="cd">${fmtCountdown(o.s - now)}</div>`;
+    ? `<div class="lbl">ends in</div><div class="cd" data-t="${o.e}">${fmtCountdown(o.e - now)}</div>`
+    : `<div class="lbl">starts in</div><div class="cd" data-t="${o.s}">${fmtCountdown(o.s - now)}</div>`;
   const grp = isNow || !lead ? ''
     : now >= groupAt ? ` · <span class="grp now" title="Squads usually form about ${lead} min before">👥 group now</span>`
     : ` · <span class="grp" title="Squads usually form about ${lead} min before">👥 group by ${fmtLocal(groupAt)}</span>`;
@@ -290,6 +349,7 @@ function renderTimers() {
   const keep = (o) => (!q || (o.name + ' ' + o.map).toLowerCase().includes(q)) && (!S.starredOnly || S.starred[o.key + '/' + o.seg]) && (!S.expSel.length || S.expSel.includes(o.cat)) && (!S.typeSel.length || o.types.some((t) => S.typeSel.includes(t)));
   const all = occurrences(now, now + 3 * 36e5).filter(keep);
   const cur = all.filter((o) => o.s <= now).sort((a, b) => a.e - b.e), next = all.filter((o) => o.s > now);
+  lastRender = now;
   $('#ev-now').innerHTML = cur.map((o) => liHTML(o, now, true)).join('') || '<li class="empty">Nothing matching right now.</li>';
   $('#ev-next').innerHTML = next.map((o) => liHTML(o, now, false)).join('') || '<li class="empty">Nothing matching in the next 3 hours.</li>';
 }
@@ -301,32 +361,47 @@ document.addEventListener('click', (e) => {
 });
 
 // alerts for starred events
-const alerted = new Set();
 function checkAlerts() {
   const now = Date.now();
+  if (Object.values(S.alerted).some((t) => t < now - 36e5)) {          // forget alerts over an hour old
+    for (const [k, t] of Object.entries(S.alerted)) if (t < now - 36e5) delete S.alerted[k];
+  }
+  const due = [];
   for (const o of occurrences(now, now + 20 * 6e4)) {
     const sk = o.key + '/' + o.seg, id = sk + '@' + o.s, lead = alertLeadMs(o);
-    if (!S.starred[sk] || alerted.has(id) || !lead) continue;
-    if (o.s > now && o.s - now <= lead) {
-      alerted.add(id);
-      const mins = Math.max(1, Math.round((o.s - now) / 6e4));
-      const head = S.alertLead === 'g' ? `Group up: ${o.name}` : `${o.name} in ${mins} min`;
-      notify(head, `${o.map} — starts ${fmtLocal(o.s)} (in ${mins} min), ends ${fmtLocal(o.e)}${o.chat ? ' · waypoint ' + o.chat : ''}`);
-    }
+    if (!S.starred[sk] || S.alerted[id] || !lead) continue;
+    if (o.s > now && o.s - now <= lead) { S.alerted[id] = o.s; due.push(o); }
+  }
+  if (!due.length) return;
+  store.save();
+  if (alertsMuted()) return;                       // marked as handled, so unmuting doesn't replay them
+  const mins = (o) => Math.max(1, Math.round((o.s - now) / 6e4));
+  if (due.length === 1) {
+    const o = due[0];
+    const head = S.alertLead === 'g' ? `Group up: ${o.name}` : `${o.name} in ${mins(o)} min`;
+    notify(head, `${o.map} — starts ${fmtLocal(o.s)} (in ${mins(o)} min), ends ${fmtLocal(o.e)}${o.chat ? ' · waypoint ' + o.chat : ''}`);
+  } else {                                          // several at once: one notification, not a burst
+    notify(`${due.length} ★ events starting soon`, due.map((o) => `${o.name} in ${mins(o)} min`).join(' · '));
   }
 }
 
-let lastRender = 0;
+// Once a second, but only as much work as needed: alerts are checked every 15 s; the list is
+// rebuilt when the minute changes (events start and end on the minute); in between only the
+// countdown text changes. Nothing is drawn while the window is hidden or another tab is open.
 function tick() {
-  const d = new Date();
+  const now = Date.now();
+  if (S.alertMode === 'mute' && now >= (S.alertMuteUntil || 0)) paintAlertMode();   // mute ran out
+  const ready = Object.keys(EVENTS).length > 0;
+  if (ready && now - lastAlertCheck >= 15000) { lastAlertCheck = now; checkAlerts(); }
+  if (document.hidden) return;
+  const d = new Date(now);
   $('#clock').textContent = `${fmtLocal(d)} · UTC ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
-  if (Object.keys(EVENTS).length) {
-    checkAlerts();
-    // countdowns tick every second; full list rebuild is cheap (~45 metas)
-    if (document.querySelector('#timers.active') || Date.now() - lastRender > 30000) { renderTimers(); lastRender = Date.now(); }
-  }
+  if (!ready || !document.querySelector('#timers.active')) return;
+  if (Math.floor(now / 6e4) !== Math.floor(lastRender / 6e4)) renderTimers();
+  else for (const el of document.querySelectorAll('#timers .cd[data-t]')) el.textContent = fmtCountdown(+el.dataset.t - now);
 }
 setInterval(tick, 1000);
+document.addEventListener('visibilitychange', () => { lastRender = 0; tick(); });   // catch up on return
 
 // ================================================================= MASTERY
 const API = 'https://api.guildwars2.com/v2';
@@ -359,9 +434,7 @@ const WIKI_API = 'https://wiki.guildwars2.com/api.php';
 
 // The wiki blocks cross-site browser requests, so in the app the native side fetches it.
 async function wikiJSON(url) {
-  const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gw2fetch;
-  if (h) return JSON.parse(await h.postMessage({ url }));            // macOS shell
-  if (window.GW2C_FETCH) return JSON.parse(await window.GW2C_FETCH(url));   // Linux shell
+  if (hasNative) return JSON.parse(await nativeAsk({ cmd: 'fetch', url }));
   if (window.GW2C_TEST_PROXY) return getJSON(window.GW2C_TEST_PROXY + encodeURIComponent(url));
   return getJSON(url);
 }
@@ -487,13 +560,11 @@ const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 // Built once, then kept. Each app start makes ONE request for the achievement ID list;
 // only IDs that weren't there before (a new release) are downloaded and checked.
 function cachedDefs() {
-  const c = BOOT.masteryDefs || (() => { try { return JSON.parse(localStorage.getItem('gw2c.defs') || 'null'); } catch { return null; } })();
+  const c = CACHE['mastery-defs'];
   return c && c.v === DEFS_VERSION && c.list && c.list.length ? c : null;
 }
 function saveDefs(payload) {
-  BOOT.masteryDefs = payload;
-  if (hasNative) native('saveCache', { name: 'mastery-defs', data: JSON.stringify(payload) });
-  else try { localStorage.setItem('gw2c.defs', JSON.stringify(payload)); } catch {}
+  saveCache('mastery-defs', 'gw2c.defs', payload);
 }
 async function fetchAchievements(ids) {
   const batches = []; for (let i = 0; i < ids.length; i += 200) batches.push(ids.slice(i, i + 200));
@@ -560,7 +631,7 @@ async function checkForNewMastery(c) {
 // ---- your progress (which ones you have) ---------------------------------------------
 // Saved, and only re-fetched when you press "Refresh progress" (or enter a new key).
 function cachedProgress() {
-  const p = BOOT.masteryProgress || (() => { try { return JSON.parse(localStorage.getItem('gw2c.progress') || 'null'); } catch { return null; } })();
+  const p = CACHE['mastery-progress'];
   return p && p.ach ? p : null;
 }
 function saveProgress() {
@@ -568,9 +639,7 @@ function saveProgress() {
   const ach = {};
   for (const [id, a] of Object.entries(mAcct.ach)) if (ids.has(+id)) ach[id] = { done: !!a.done, current: a.current, max: a.max };
   const slim = { name: mAcct.name, at: mAcct.at, pts: mAcct.pts, ach };
-  BOOT.masteryProgress = slim;
-  if (hasNative) native('saveCache', { name: 'mastery-progress', data: JSON.stringify(slim) });
-  else try { localStorage.setItem('gw2c.progress', JSON.stringify(slim)); } catch {}
+  saveCache('mastery-progress', 'gw2c.progress', slim);
 }
 async function refreshProgress() {
   status('Checking your account…');
@@ -595,6 +664,7 @@ async function startMastery() {
   if (!S.apiKey) return;
   $('#key-box').classList.add('hidden'); $('#m-content').classList.remove('hidden');
   try {
+    await Promise.all([loadCache('mastery-defs', 'gw2c.defs'), loadCache('mastery-progress', 'gw2c.progress')]);
     const c = cachedDefs() || await buildDefinitions();
     mDefs = c.list;
     const p = cachedProgress();
@@ -621,7 +691,7 @@ $('#key-save').addEventListener('click', async () => {
   } catch (e) { $('#key-msg').textContent = 'Could not use this key: ' + e.message; return; }
   $('#key-msg').textContent = '';
   S.apiKey = k; store.save(); $('#api-key').value = '';
-  BOOT.masteryProgress = null; try { localStorage.removeItem('gw2c.progress'); } catch {}
+  saveCache('mastery-progress', 'gw2c.progress', null);   // a new key starts with fresh progress
   autoLoaded = true;
   await startMastery();
   if (cachedProgress() && mAcct && Date.now() - mAcct.at > 5000) refreshProgress();   // new key -> fresh progress

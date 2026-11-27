@@ -33,13 +33,22 @@ func jsString(_ s: String) -> String {
     return String(arr.dropFirst().dropLast())
 }
 
-/// JS: `await window.webkit.messageHandlers.gw2fetch.postMessage({url})` -> response text.
-/// The wiki blocks cross-site browser requests, so the page asks the app to fetch for it.
-/// Only GW2 wiki / API URLs are allowed.
-final class WikiFetcher: NSObject, WKScriptMessageHandlerWithReply {
+/// JS: `await window.webkit.messageHandlers.gw2ask.postMessage({cmd, ...})` -> text.
+///   {cmd: "readCache", name}  a cache file's text ("" if missing). Big caches are read when a tab
+///                             needs them instead of being injected at startup.
+///   {cmd: "fetch", url}       the wiki blocks cross-site browser requests, so the app fetches for
+///                             the page. Only GW2 wiki / API URLs are allowed.
+final class NativeAsk: NSObject, WKScriptMessageHandlerWithReply {
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
-        guard let b = m.body as? [String: Any], let s = b["url"] as? String, let u = URL(string: s),
+        guard let b = m.body as? [String: Any] else { replyHandler(nil, "bad request"); return }
+        if b["cmd"] as? String == "readCache" {
+            guard let name = b["name"] as? String, name.range(of: "^[a-z0-9-]+$", options: .regularExpression) != nil else {
+                replyHandler(nil, "bad cache name"); return
+            }
+            replyHandler(readText(supportDir.appendingPathComponent(name + ".json")) ?? "", nil); return
+        }
+        guard let s = b["url"] as? String, let u = URL(string: s),
               u.scheme == "https", ["wiki.guildwars2.com", "api.guildwars2.com"].contains(u.host ?? "") else {
             replyHandler(nil, "URL not allowed"); return
         }
@@ -73,18 +82,13 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             eventsJSON = readText(res.appendingPathComponent("wiki-events.json")) ?? "{}"
             eventSource = "bundled"
         }
-        let defs = readText(supportDir.appendingPathComponent("mastery-defs.json")) ?? "null"
-        let progress = readText(supportDir.appendingPathComponent("mastery-progress.json")) ?? "null"
-        let tpData = readText(supportDir.appendingPathComponent("tp-data.json")) ?? "null"
+        // Only small things go in at startup; tab data is read on demand (gw2ask readCache).
         let waypoints = readText(supportDir.appendingPathComponent("waypoints.json")) ?? "null"
         let boot = """
         window.GW2C_BOOT = {
           settings: JSON.parse(\(jsString(settings))),
           eventData: JSON.parse(\(jsString(eventsJSON))),
           eventSource: \(jsString(eventSource)),
-          masteryDefs: (function(){ try { return JSON.parse(\(jsString(defs))); } catch(e) { return null; } })(),
-          masteryProgress: (function(){ try { return JSON.parse(\(jsString(progress))); } catch(e) { return null; } })(),
-          tpData: (function(){ try { return JSON.parse(\(jsString(tpData))); } catch(e) { return null; } })(),
           waypoints: (function(){ try { return JSON.parse(\(jsString(waypoints))); } catch(e) { return null; } })()
         };
         """
@@ -92,7 +96,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         let cfg = WKWebViewConfiguration()
         cfg.userContentController.addUserScript(WKUserScript(source: boot, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         cfg.userContentController.add(self, name: "gw2c")
-        cfg.userContentController.addScriptMessageHandler(WikiFetcher(), contentWorld: .page, name: "gw2fetch")
+        cfg.userContentController.addScriptMessageHandler(NativeAsk(), contentWorld: .page, name: "gw2ask")
         web = WKWebView(frame: .zero, configuration: cfg)
         web.navigationDelegate = self
         web.setValue(false, forKey: "drawsBackground")

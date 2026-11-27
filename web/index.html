@@ -32,11 +32,16 @@
     <div id="ev-types" class="legend" title="Click a type to show only it (click again to show all)"></div>
     <div id="ev-legend" class="legend" title="Click an expansion to show only it (click again to show all)"></div>
     <div class="alert-row small">
-      Alert for ★ events: <select id="alert-lead">
+      <select id="alert-mode" title="Desktop notifications for ★ events">
+        <option value="on">🔔 Alerts on</option><option value="60">🔕 Mute for 1 hour</option>
+        <option value="240">🔕 Mute for 4 hours</option><option value="off">🔕 Alerts off</option>
+      </select>
+      <span id="alert-muted" class="muted"></span>
+      <span class="alert-lead-wrap">for ★ events, <select id="alert-lead">
         <option value="1">1 min before start</option><option value="3">3 min before start</option><option value="5">5 min before start</option>
         <option value="10">10 min before start</option><option value="15">15 min before start</option>
         <option value="g">at group-by time</option>
-      </select>
+      </select></span>
       <button id="test-alert" class="link">test</button>
     </div>
     <h2>Happening now</h2>
@@ -50,7 +55,7 @@
   <section id="mastery" class="panel">
     <div id="key-box" class="card">
       <p class="small">Paste a GW2 API key with the <b>account</b> and <b>progression</b> permissions
-        (add <b>tradingpost</b> too if you want the Trading Post tab to check your own orders).
+        (optional: <b>tradingpost</b> lets the Trading Post tab check your own orders; <b>inventories</b> and <b>characters</b> let it count exactly what you own for seasonal "hold / sell now" advice).
         Make one at <a href="#" data-open="https://account.arena.net/applications">account.arena.net/applications</a>.
         It's stored only on this computer.</p>
       <div class="row">

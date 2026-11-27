@@ -2,9 +2,9 @@
 
 A small desktop window to keep next to Guild Wars 2, with some of what Blish HUD offers on Windows. It runs on **macOS** and **Linux** and doesn't touch the game itself.
 
-- **Timers**: world bosses, map metas, festivals and more from the GW2 Wiki schedule. Each event shows its start, end and when to start grouping, with the closest waypoint (click to copy it into chat). Filter by expansion and type (several at once). ★ events can send you a desktop alert.
+- **Timers**: world bosses, map metas, festivals and more from the GW2 Wiki schedule. Each event shows its start, end and when to start grouping, with the closest waypoint (click to copy it into chat). Filter by expansion and type (several at once). ★ events can send you a desktop alert. Alerts can be turned off or muted for an hour or four, several at once arrive as one notification, and restarting the app never repeats one.
 - **Mastery**: your missing mastery points, grouped by region, with where to find each one and the waypoint to get there. Needs a GW2 API key with the `account` and `progression` permissions.
-- **Trading Post**: buy-and-hold ideas from the last two years of seasonal price patterns (e.g. Wintersday items), plus steady flips. Each idea shows how many to buy so your order fills before you're outbid, when to sell, and a plan for your budget. With the `tradingpost` permission it also shows whether your bids and listings are still on top.
+- **Trading Post**: buy-and-hold ideas from the last two years of seasonal price patterns (e.g. Wintersday items), plus steady flips. Each idea shows how many to buy so your order fills before you're outbid, when to sell, and a plan for your budget. With the `tradingpost` permission it also shows whether your bids and listings are still on top. For seasonal items you own, it tells you to hold until the sell window, or what to list at once the window opens, and warns if you've listed one too cheaply too early. Owned counts are exact with the `inventories` (and `characters`) permissions; otherwise they're estimated from your last 90 days of trades.
 
 ## Install
 
@@ -44,7 +44,7 @@ Start **GW2 Companion** from your app menu, or run `gw2-companion`. To run it st
 | --- | --- | --- |
 | Settings and caches | `~/Library/Application Support/GW2Companion/` | `~/.config/gw2-companion/` |
 
-Files are readable only by you (mode 600). Your API key stays in the settings file and is only ever sent to `api.guildwars2.com`.
+Files are readable only by you (mode 600). If something breaks inside the app window, the last few script errors are kept in `errors.json` in the same folder. Your API key stays in the settings file and is only ever sent to `api.guildwars2.com`.
 
 ## How it works
 
@@ -53,7 +53,9 @@ The interface is a plain web page in `web/` (`app.js` for timers and mastery, `t
 - `macos/main.swift`: AppKit + WKWebView
 - `linux/gw2-companion.py`: GTK 3 + WebKitGTK
 
-Both shells expose the same bridge (`window.webkit.messageHandlers.gw2c`), so the page doesn't care which one it's in. `web/index.html` also opens in a normal browser for development. Settings then go to `localStorage`, and wiki requests need a proxy.
+It's built to stay light next to the game. Only small data loads at startup: the Mastery and Trading Post data is read from disk when you first open those tabs. The timer list is rebuilt once a minute, with only the countdowns updated in between, and nothing is drawn while the window is hidden. The Trading Post price history is saved only after a refresh, and order-size estimates go in their own small file.
+
+Both shells expose the same bridge (`window.webkit.messageHandlers.gw2c` for messages, plus a request/reply call for fetches and reading caches), so the page doesn't care which one it's in. `web/index.html` also opens in a normal browser for development. Settings then go to `localStorage`, and wiki requests need a proxy.
 
 CI (`.github/workflows/ci.yml`) checks the JavaScript, builds the macOS app, and starts the Linux app headless (`--selftest`). The self-test checks that the timers render, the native fetch works, and caches get saved.
 

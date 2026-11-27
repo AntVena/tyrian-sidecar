@@ -97,23 +97,23 @@ def boot_script():
     def lenient(name):
         return f"(function(){{ try {{ return JSON.parse({cache(name)}); }} catch(e) {{ return null; }} }})()"
 
+    # Only small things go in at startup; tab data is read on demand (ask: readCache).
+
     return f"""
     window.GW2C_BOOT = {{
       settings: JSON.parse({js_string(settings)}),
       eventData: JSON.parse({js_string(events)}),
       eventSource: {js_string(source)},
-      masteryDefs: {lenient("mastery-defs")},
-      masteryProgress: {lenient("mastery-progress")},
-      tpData: {lenient("tp-data")},
       waypoints: {lenient("waypoints")}
     }};
-    // Native fetch with a reply: the macOS shell has reply-capable handlers, here we match ids.
+    // Ask the shell and wait for the answer (fetch, readCache). The macOS shell has
+    // reply-capable handlers; here replies are matched by id.
     (function () {{
       var n = 0, pending = {{}};
-      window.GW2C_FETCH = function (url) {{
+      window.GW2C_ASK = function (req) {{
         return new Promise(function (resolve, reject) {{
           var id = ++n; pending[id] = {{ resolve: resolve, reject: reject }};
-          window.webkit.messageHandlers.gw2c.postMessage({{ cmd: 'fetch', id: id, url: url }});
+          window.webkit.messageHandlers.gw2c.postMessage({{ cmd: 'ask', id: id, req: req }});
         }});
       }};
       window.GW2C_REPLY = function (id, text, err) {{
@@ -131,9 +131,10 @@ SELFTEST_JS = """
     r.native = typeof hasNative !== 'undefined' && hasNative;
     r.timers = document.querySelectorAll('#ev-now li, #ev-next li').length;
     r.tabs = document.querySelectorAll('.tab').length;
-    const t = await window.GW2C_FETCH('https://api.guildwars2.com/v2/build');
+    const t = await nativeAsk({ cmd: 'fetch', url: 'https://api.guildwars2.com/v2/build' });
     r.fetch = !!JSON.parse(t).id;
     native('saveCache', { name: 'selftest', data: '{"ok":true}' });
+    r.readCache = JSON.parse(await nativeAsk({ cmd: 'readCache', name: 'selftest' })).ok === true;
   } catch (e) { r.error = String(e); }
   window.webkit.messageHandlers.gw2c.postMessage({ cmd: 'selftest', result: r });
 })();
@@ -268,18 +269,34 @@ class Companion(Gtk.Application):
             self.open_uri(b["url"])
         elif cmd == "notify":
             self.notify(str(b.get("title") or "GW2"), str(b.get("body") or ""))
-        elif cmd == "fetch":
-            self.native_fetch(b.get("id"), b.get("url"))
+        elif cmd == "ask" and isinstance(b.get("req"), dict):
+            self.ask(b.get("id"), b["req"])
         elif cmd == "selftest" and SELFTEST:
             self.finish_selftest(b.get("result") or {})
 
-    def native_fetch(self, req_id, url):
-        """Only GW2 wiki / API URLs, as in the macOS app. Replies via GW2C_REPLY(id, text, err)."""
+    def reply(self, req_id, text, err=None):
+        self.js(f"GW2C_REPLY({req_id}, {js_string(text)}, {js_string(err)})")
+
+    def ask(self, req_id, req):
+        """Requests that need an answer. Replies via GW2C_REPLY(id, text, err)."""
         if not isinstance(req_id, int):
             return
+        if req.get("cmd") == "readCache":
+            name = req.get("name")
+            if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9-]+", name):
+                self.reply(req_id, None, "bad cache name")
+            else:
+                self.reply(req_id, read_text(os.path.join(SUPPORT, name + ".json")) or "")
+        elif req.get("cmd") == "fetch":
+            self.native_fetch(req_id, req.get("url"))
+        else:
+            self.reply(req_id, None, "unknown request")
+
+    def native_fetch(self, req_id, url):
+        """Only GW2 wiki / API URLs, as in the macOS app."""
         u = urllib.parse.urlparse(url if isinstance(url, str) else "")
         if u.scheme != "https" or u.hostname not in ALLOWED_HOSTS:
-            self.js(f"GW2C_REPLY({req_id}, null, 'URL not allowed')")
+            self.reply(req_id, None, "URL not allowed")
             return
 
         def work():
@@ -287,7 +304,7 @@ class Companion(Gtk.Application):
                 text, err = http_get(url), None
             except Exception as e:  # noqa: BLE001 — any network error goes back to the page
                 text, err = None, str(e)
-            GLib.idle_add(lambda: self.js(f"GW2C_REPLY({req_id}, {js_string(text)}, {js_string(err)})") and False)
+            GLib.idle_add(lambda: self.reply(req_id, text, err) and False)
         threading.Thread(target=work, daemon=True).start()
 
     def open_uri(self, uri):
@@ -311,7 +328,7 @@ class Companion(Gtk.Application):
     # ---- self-test (CI) -------------------------------------------------------------
     def finish_selftest(self, r):
         r["cacheWritten"] = os.path.exists(os.path.join(SUPPORT, "selftest.json"))
-        ok = r.get("native") and r.get("fetch") and r.get("timers", 0) > 0 and r.get("tabs", 0) >= 3 and r["cacheWritten"]
+        ok = r.get("native") and r.get("fetch") and r.get("timers", 0) > 0 and r.get("tabs", 0) >= 3 and r["cacheWritten"] and r.get("readCache")
         print("selftest:", json.dumps(r), "PASS" if ok else "FAIL", flush=True)
         self.exit_code = 0 if ok else 1
         self.quit()

@@ -36,14 +36,22 @@
   }
 
   // ---- data -------------------------------------------------------------------------
-  let D = BOOT.tpData && BOOT.tpData.v === TP_VERSION ? BOOT.tpData : null;
-  function save() {
-    BOOT.tpData = D;
-    const s = JSON.stringify(D);
-    if (hasNative) native('saveCache', { name: 'tp-data', data: s });
-    else try { localStorage.setItem('gw2c.tp', s); } catch { /* too big for localStorage: fine for testing */ }
+  // Two caches, loaded when the tab first opens: the price history (big, rewritten only after
+  // a refresh) and order-size estimates (small, saved as they come in).
+  let D = null, FILL = {};
+  async function loadData() {
+    const h = await loadCache('tp-data', 'gw2c.tp');
+    D = h && h.v === TP_VERSION ? h : null;
+    FILL = await loadCache('tp-fill', 'gw2c.tpfill');
+    if (!FILL) { FILL = (D && D.fill) || {}; if (D && D.fill) saveFill(); }   // older caches kept fills inside
+    if (D) delete D.fill;
   }
-  if (!D && !hasNative) try { D = JSON.parse(localStorage.getItem('gw2c.tp') || 'null'); } catch {}
+  function saveHistory() { saveCache('tp-data', 'gw2c.tp', D); }
+  function saveFill() {
+    const old = Date.now() - 4 * FILL_TTL;
+    for (const [id, f] of Object.entries(FILL)) if (!f || f.ts < old) delete FILL[id];
+    saveCache('tp-fill', 'gw2c.tpfill', FILL);
+  }
 
   async function dwJSON(url) {
     const r = await fetch(url);
@@ -94,8 +102,9 @@
         }
         st(`Downloading price history (first time ~1 min)… ${Math.round((++done / missing.length) * 100)}%`);
       });
-      D = { v: TP_VERSION, ts: Date.now(), dates, items, mid, bb, ss, fill: (old && old.fill) || {} };
-      save();
+      D = { v: TP_VERSION, ts: Date.now(), dates, items, mid, bb, ss };
+      memo = {};
+      saveHistory();
       st('');
       render();
     } catch (e) {
@@ -104,7 +113,12 @@
   }
 
   // ---- analysis ----------------------------------------------------------------------
-  function analyse(H) {
+  // Analysis only changes when the data or the hold period does, so it's computed once per change
+  // (not on every keystroke or click).
+  let memo = {};
+  function analyse(H) { return memo['s' + H] || (memo['s' + H] = analyseSeason(H)); }
+  function analyseSteady() { return memo.steady || (memo.steady = analyseSteadyRaw()); }
+  function analyseSeason(H) {
     const out = [];
     for (const [id, [name, buy, sell, sold7, bsold7]] of Object.entries(D.items)) {
       if (buy < 30 || sold7 < 140 || sell / buy > 1.5) continue;       // liquid, normal spread
@@ -151,7 +165,7 @@
   }
 
   // Steady flips: bid 1c over the top buy order, list 1c under the lowest listing.
-  function analyseSteady() {
+  function analyseSteadyRaw() {
     const out = [];
     for (const [id, [name, buy, sell, sold7, bsold7]] of Object.entries(D.items)) {
       if (buy < 30 || sold7 < 140 || bsold7 < 140) continue;          // both sides trade 20+/day
@@ -222,12 +236,12 @@
     while (fillActive < 3 && fillQueue.length) {
       const el = fillQueue.shift(), id = el.dataset.fill;
       fillActive++;
-      fetchFill(id).then((fd) => { D.fill[id] = fd || { ts: Date.now(), none: true }; })
+      fetchFill(id).then((fd) => { FILL[id] = fd || { ts: Date.now(), none: true }; })
         .catch(() => {})
         .finally(() => {
           fillActive--;
           paintFillFor(id);
-          clearTimeout(fillSaveTimer); fillSaveTimer = setTimeout(save, 3000);
+          clearTimeout(fillSaveTimer); fillSaveTimer = setTimeout(saveFill, 10000);
           pumpFills();
         });
     }
@@ -243,7 +257,7 @@
       + (profit > 0 ? ` · ≈ <b class="pg">${coins(profit * n)}</b> profit` : '');
   }
   function paintFillFor(id) {
-    const fd = D.fill[id];
+    const fd = FILL[id];
     if (!(fd && (fd.none || fd.v === 2) && Date.now() - fd.ts < FILL_TTL)) return false;
     document.querySelectorAll(`#tp-list .fill[data-fill="${id}"]`).forEach((el) => {
       el.innerHTML = fd.none ? fillHTML(null) : fillHTML(fd, +el.dataset.profit);
@@ -349,7 +363,7 @@
 
   // gold: profit each x units that change hands per day (whichever side is slower) = size of the opportunity
   // realistic: what one buy order actually makes = profit each x how many fill before you're outbid.
-  const freshFill = (o) => { const f = D.fill[o.id]; return f && !f.none && f.v === 2 && Date.now() - f.ts < FILL_TTL ? f : null; };
+  const freshFill = (o) => { const f = FILL[o.id]; return f && !f.none && f.v === 2 && Date.now() - f.ts < FILL_TTL ? f : null; };
   const proxyEst = (o) => (Math.min(o.sold7, o.bsold7 || o.sold7) / 7 / 24) * 6;   // until estimated: ~6h of fills
   const perOrder = (o) => { const f = freshFill(o); return o.profit * niceCount(f ? f.est : proxyEst(o)); };
   const buyNow = (o) => o.kind === 'steady' || !o.buyWin;
@@ -414,11 +428,11 @@
     let done = 0;
     try {
       await pool(need, 6, async (o) => {
-        try { D.fill[o.id] = (await fetchFill(o.id)) || { ts: Date.now(), none: true }; } catch { D.fill[o.id] = { ts: Date.now(), none: true }; }
+        try { FILL[o.id] = (await fetchFill(o.id)) || { ts: Date.now(), none: true }; } catch { FILL[o.id] = { ts: Date.now(), none: true }; }
         st(`Estimating order sizes for ranking… ${++done}/${need.length}`);
         if (done % 10 === 0 && done < need.length) renderKeep();   // let the plan fill in as we go
       });
-      save();
+      saveFill();
     } finally { estimating = false; st(''); render(); }
   }
 
@@ -446,6 +460,7 @@
     const steady = !wantSteady ? [] : analyseSteady().filter((o) => !inSeason.has(o.id));
     const total = seasonal.length + steady.length;
     ideaLimit = {}; for (const o of seasonal.concat(steady)) ideaLimit[o.id] = o.kind === 'steady' ? o.buy : o.buyAt;
+    ideaSeason = {}; for (const o of all) ideaSeason[o.id] = o;      // every seasonal item, whatever the filters
     const list = seasonal.concat(steady).filter((o) => !q || o.name.toLowerCase().includes(q))
       .sort(SORTS[$('#tp-sort').value] || SORTS.roi);
     const sortBy = $('#tp-sort').value;
@@ -454,7 +469,7 @@
     let planHead = '';
     if (sortBy === 'plan') {
       // order sizes for the best ~100 by return, then spread the budget over them
-      const need = list.slice(0, 100).filter((o) => !freshFill(o) && !(D.fill[o.id] && D.fill[o.id].none && Date.now() - D.fill[o.id].ts < FILL_TTL));
+      const need = list.slice(0, 100).filter((o) => !freshFill(o) && !(FILL[o.id] && FILL[o.id].none && Date.now() - FILL[o.id].ts < FILL_TTL));
       if (need.length) estimateThenRender(need);
       const P = makePlan(list.slice(0, 100));
       list.length = 0; list.push(...P.rows);
@@ -465,7 +480,7 @@
     }
     if (sortBy === 'real') {
       // make sure the strongest candidates have real order-size estimates before ranking on them
-      const need = list.slice(0, 60).filter((o) => !freshFill(o) && !(D.fill[o.id] && D.fill[o.id].none && Date.now() - D.fill[o.id].ts < FILL_TTL));
+      const need = list.slice(0, 60).filter((o) => !freshFill(o) && !(FILL[o.id] && FILL[o.id].none && Date.now() - FILL[o.id].ts < FILL_TTL));
       if (need.length) { estimateThenRender(need); if (!list.some(freshFill)) { st(`Estimating order sizes… 0/${need.length}`); } }
     }
     list.splice(80);
@@ -551,6 +566,46 @@
     }
     return out;
   }
+  // What you own, for seasonal "hold / sell now" advice. With the inventories permission it's an
+  // exact count (bank, materials, shared slots, bags with characters, delivery box). With only
+  // tradingpost it's an estimate: bought in the last 90 days minus sold and currently listed.
+  let histCache = null;
+  async function loadHoldings(perms, by) {
+    const k = encodeURIComponent(S.apiKey), held = {};
+    const addN = (id, n) => { if (id && n) held[id] = (held[id] || 0) + n; };
+    if (perms.includes('inventories')) {
+      const [deliv, bank, mats, shared] = await Promise.all([
+        getJSON(`${API}/commerce/delivery?access_token=${k}`).catch(() => null),
+        ...['bank', 'materials', 'inventory'].map((p) => getJSON(`${API}/account/${p}?access_token=${k}`).catch(() => []))]);
+      for (const it of (deliv && deliv.items) || []) addN(it.id, it.count);
+      for (const sl of [...bank, ...mats, ...shared]) if (sl) addN(sl.id, sl.count);
+      if (perms.includes('characters')) {
+        const chars = await getJSON(`${API}/characters?ids=all&access_token=${k}`).catch(() => []);
+        for (const c of chars) for (const bag of c.bags || []) if (bag) for (const sl of bag.inventory || []) if (sl) addN(sl.id, sl.count);
+      }
+      return { held, heldExact: true, heldChars: perms.includes('characters') };
+    }
+    if (!histCache || Date.now() - histCache.ts > 30 * 6e4) {   // history changes slowly: at most every 30 min
+      const [hb, hs] = await Promise.all([paged('/commerce/transactions/history/buys', S.apiKey), paged('/commerce/transactions/history/sells', S.apiKey)]);
+      const net = {};
+      for (const t of hb) net[t.item_id] = (net[t.item_id] || 0) + t.quantity;
+      for (const t of hs) net[t.item_id] = (net[t.item_id] || 0) - t.quantity;
+      histCache = { ts: Date.now(), net };
+    }
+    for (const [id, n] of Object.entries(histCache.net)) addN(+id, Math.max(0, n - ((by[id] && by[id].sellQty) || 0)));
+    return { held, heldExact: false };
+  }
+  // Seasonal advice for an item you own or list: outside the sell window, hold; inside, list at the target.
+  function seasonAdvice(id) {
+    const o = ideaSeason[id]; if (!o || !MY) return null;
+    const mine = MY.by[id] || {}, have = MY.held[id] || 0;
+    if (!have && !mine.sellQty) return null;
+    const open = o.sellWin[0] <= 0, exp = o.exp, lowAsk = mine.lowAsk || o.sell;
+    const listAt = open && lowAsk > exp ? lowAsk - 1 : exp;           // cheapest is already above target: just undercut it
+    const early = !open && mine.sellQty && mine.myAsk < exp * 0.9;     // listed well under the seasonal price
+    return { o, have, open, exp, listAt, lowAsk, early, mine, when: weekRange(o.sellWin), from: weekRange([o.sellWin[0], o.sellWin[0]]) };
+  }
+  const haveTxt = (n) => `${n.toLocaleString()}${MY.heldExact ? '' : ' (estimate from your last 90 days of trades)'}`;
   async function loadMyOrders() {
     const box = $('#tp-orders');
     if (!S.apiKey) { box.innerHTML = '<span class="muted">To see whether your own bids are still on top, add an API key with the <b>tradingpost</b> permission (Mastery tab → key).</span>'; return; }
@@ -583,7 +638,8 @@
         if (o.buyQty) o.bidOk = o.myBid >= o.topBid;
         if (o.sellQty) o.askOk = o.myAsk <= o.lowAsk;
       }
-      MY = { ts: Date.now(), by };
+      const held = await loadHoldings(tok.permissions || [], by);
+      MY = { ts: Date.now(), by, ...held };
     } catch (e) {
       box.innerHTML = '<span class="muted">Could not check your orders: ' + esc(e.message) + '</span>'; MY = null; return;
     } finally { myBusy = false; }
@@ -591,22 +647,32 @@
   }
   // per-idea advice: compare the live top bid with the price this idea was worked out at
   // buy price each current idea was worked out at (set by render) — "is re-bidding still worth it?"
-  let ideaLimit = {};
+  let ideaLimit = {}, ideaSeason = {};
   function advice(o) {
     if (!o.buyQty || o.bidOk) return null;
     const limit = ideaLimit[o.id];
     if (!limit) return 'other';                       // not one of today's ideas: just report it
     return o.topBid + 1 <= limit ? 'rebid' : 'leave';
   }
+  function seasonBadge(a) {
+    if (!a) return '';
+    if (a.early) return `<span class="pill bad" title="Listed at ${esc(coinsTxt(a.mine.myAsk))}; the seasonal price is ~${esc(coinsTxt(a.exp))} from ${esc(a.from)}">⚠ Listed before the sell window</span>`;
+    if (!a.have) return '';
+    return a.open
+      ? `<span class="pill act" title="The sell window is now">🏷️ Sell now · list at ~${coinsTxt(a.listAt)}</span>`
+      : `<span class="pill hold" title="Seasonal item: its price usually peaks ${esc(a.when)}">📦 You have ${a.have.toLocaleString()} · hold until ${esc(a.from)}</span>`;
+  }
   function badgeHTML(o) {
     const out = [];
     if (o.buyQty) out.push(o.bidOk
       ? `<span class="pill ok" title="Your buy order at ${esc(coinsTxt(o.myBid))} is the highest bid">✓ Your bid is highest</span>`
       : `<span class="pill bad" title="Yours ${esc(coinsTxt(o.myBid))} · highest bid now ${esc(coinsTxt(o.topBid))}">✗ Outbid by ${coinsTxt(o.topBid - o.myBid)}</span>`);
-    if (o.sellQty) out.push(o.askOk
+    const sa = seasonAdvice(o.id);
+    if (o.sellQty && !(sa && sa.early)) out.push(o.askOk
       ? `<span class="pill ok" title="Your listing at ${esc(coinsTxt(o.myAsk))} is the cheapest">✓ Your listing is cheapest</span>`
       : `<span class="pill bad" title="Yours ${esc(coinsTxt(o.myAsk))} · cheapest now ${esc(coinsTxt(o.lowAsk))}">✗ Undercut by ${coinsTxt(o.myAsk - o.lowAsk)}</span>`);
-    return out.join(' ');
+    out.push(seasonBadge(sa));
+    return out.filter(Boolean).join(' ');
   }
   function paintOrders() {
     const box = $('#tp-orders');
@@ -618,7 +684,11 @@
     const buys = list.filter((o) => o.buyQty), sells = list.filter((o) => o.sellQty);
     const top = buys.filter((o) => o.bidOk), rebid = buys.filter((o) => advice(o) === 'rebid');
     const leave = buys.filter((o) => advice(o) === 'leave'), other = buys.filter((o) => advice(o) === 'other');
-    const under = sells.filter((o) => !o.askOk);
+    const seasonIds = [...new Set(Object.keys(MY.held).concat(Object.keys(MY.by)))].map(Number).filter((id) => ideaSeason[id]);
+    const sAdv = seasonIds.map(seasonAdvice).filter(Boolean);
+    const holdS = sAdv.filter((a) => a.have && !a.open), sellS = sAdv.filter((a) => a.have && a.open), earlyS = sAdv.filter((a) => a.early);
+    const earlyIds = new Set(earlyS.map((a) => a.o.id));
+    const under = sells.filter((o) => !o.askOk && !earlyIds.has(o.id));     // don't push a race to the bottom before the season
     const line = (label, cls, items, fmt) => items.length ? `<div class="osl ${cls}">${label} ${items.map(fmt).join(', ')}</div>` : '';
     box.innerHTML = `<div class="ordsum"><b>Your TP orders</b> <span class="muted">(checked ${fmtWhen(MY.ts)}; GW2 updates this list every ~5 min)</span>
       <button class="link" id="tp-orders-refresh" title="Check again">↻</button>
@@ -628,7 +698,14 @@
       ${line('👉 <b>Re-bid</b>:', 'act', rebid, (o) => nm(o, `at ${coinsTxt(o.topBid + 1)}`))}
       ${line('🛑 <b>Don\'t re-bid</b> (highest bid is over your max buy price):', '', leave, (o) => nm(o, `highest bid ${coinsTxt(o.topBid)}, max ${coinsTxt(ideaLimit[o.id])}`))}
       ${line('✗ Outbid (not in this list, so no max buy price):', 'muted', other, (o) => nm(o, `highest bid ${coinsTxt(o.topBid)}`))}
-      ${line('🏷️ <b>Relist</b> (undercut):', '', under, (o) => nm(o, `cheapest listing ${coinsTxt(o.lowAsk)}`))}</div>`;
+      ${line('🏷️ <b>Relist</b> (undercut):', '', under, (o) => nm(o, `cheapest listing ${coinsTxt(o.lowAsk)}`))}
+      ${line('🏷️ <b>Sell now</b> (seasonal, sell window open):', 'act', sellS, (a) => nm(a.o, `list at ~${coinsTxt(a.listAt)}`))}
+      ${line('⚠ <b>Listed before the sell window</b> (seasonal):', '', earlyS, (a) => nm(a.o, `listed ${coinsTxt(a.mine.myAsk)}, worth ~${coinsTxt(a.exp)} from ${esc(a.from)}`))}
+      ${line('📦 <b>Hold</b> (seasonal, don\'t sell yet):', 'muted', holdS, (a) => nm(a.o, `until ${esc(a.from)}`))}</div>`;
+    for (const a of sAdv) if (!MY.by[a.o.id]) {           // owned but no open orders: badges still go on the card
+      document.querySelectorAll(`#tp-list .ob[data-ob="${a.o.id}"]`).forEach((el) => { el.innerHTML = seasonBadge(a); });
+      document.querySelectorAll(`#tp-list .myord[data-my="${a.o.id}"]`).forEach((el) => { el.innerHTML = seasonLines(a).map((l) => `<div>${l}</div>`).join(''); });
+    }
     for (const o of list) {
       document.querySelectorAll(`#tp-list .ob[data-ob="${o.id}"]`).forEach((el) => { el.innerHTML = badgeHTML(o); });
       document.querySelectorAll(`#tp-list .myord[data-my="${o.id}"]`).forEach((el) => {
@@ -640,11 +717,20 @@
           else if (adv === 'rebid') lines.push(`👉 <b>Outbid — re-bid at ${coins(o.topBid + 1)}.</b> Your bid: ${coins(o.myBid)} · Highest bid: ${coins(o.topBid)} · Max buy price: ${coins(ideaLimit[o.id])} · ${left}.`);
           else lines.push(`✗ <b>Outbid.</b> Your bid: ${coins(o.myBid)} · Highest bid: ${coins(o.topBid)} · ${left}.`);
         }
-        if (o.sellQty) lines.push(o.askOk ? `✓ <b>Your listing is cheapest.</b> Your price: ${coins(o.myAsk)} · ${o.sellQty.toLocaleString()} left to sell. Nothing to do.`
+        const sa = seasonAdvice(o.id);
+        if (o.sellQty && !(sa && sa.early)) lines.push(o.askOk ? `✓ <b>Your listing is cheapest.</b> Your price: ${coins(o.myAsk)} · ${o.sellQty.toLocaleString()} left to sell. Nothing to do.`
           : `🏷️ <b>Undercut — relist.</b> Your price: ${coins(o.myAsk)} · Cheapest listing: ${coins(o.lowAsk)} · ${o.sellQty.toLocaleString()} left to sell.`);
+        if (sa) lines.push(...seasonLines(sa));
         el.innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
       });
     }
+  }
+  function seasonLines(a) {
+    const out = [];
+    if (a.early) out.push(`⚠ <b>Listed before the sell window.</b> Your price: ${coins(a.mine.myAsk)} · Seasonal price: ~${coins(a.exp)} from ${esc(a.from)} · ${a.mine.sellQty.toLocaleString()} listed. Cancelling and relisting then would make ≈ ${coins(Math.round(TAX * (a.exp - a.mine.myAsk)))} more each.`);
+    if (a.have && a.open) out.push(`🏷️ <b>Sell window is now — list at ~${coins(a.listAt)}.</b> You have ${haveTxt(a.have)} · Cheapest listing: ${coins(a.lowAsk)}${a.listAt === a.exp ? '' : ' (already above the seasonal price, so list just under it)'}.`);
+    if (a.have && !a.open) out.push(`📦 <b>Hold — don't sell yet.</b> You have ${haveTxt(a.have)} · Sell window: ${esc(a.when)} · List at ~${coins(a.exp)} then · Cheapest listing now: ${coins(a.lowAsk)}.`);
+    return out;
   }
   document.addEventListener('click', (e) => { if (e.target.id === 'tp-orders-refresh') loadMyOrders(); });
   document.addEventListener('click', (e) => {
@@ -690,13 +776,16 @@
   });
 
   let opened = false;
-  window.tpOpen = () => {
+  window.tpOpen = async () => {
     if (opened) { if (!MY || Date.now() - MY.ts > 5 * 6e4) loadMyOrders(); return; }
     opened = true;
+    st('Loading…');
+    await loadData();
+    st('');
     loadMyOrders();
     if (!D) { refresh(true); return; }
     render();
-    if (Date.now() - D.ts > 12 * 36e5 || D.dates.length < WEEKS) refresh(false);   // stale, or an older cache with less history   // stale: prices + any new week only
+    if (Date.now() - D.ts > 12 * 36e5 || D.dates.length < WEEKS) refresh(false);   // stale (prices + any new week), or an older cache with less history
   };
   if (S.tab === 'tp') document.querySelector('.tab[data-tab=tp]').click();
 })();

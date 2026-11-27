@@ -1,0 +1,701 @@
+/* Trading Post: seasonal investment ideas + steady (non-seasonal) flips.
+   Uses DataWars2 (api.datawars2.ie, CORS-open): one request gives every item's daily averages
+   for a date, so we keep ~2 years of WEEKLY snapshots (mid price) for actively traded items and
+   compare: "where was this item at this time last year / the year before, and how high did it go
+   in the following N weeks?"  Only new weeks are downloaded on later refreshes.
+   Steady flips: items whose buy/sell gap paid after fees in most of the last 26 weekly snapshots.
+   Order size: from each shown item's hourly history (last 14 days, recent days weighted more):
+   units sold into buy orders per hour x how long a top bid usually lasts before it is outbid. */
+'use strict';
+(() => {
+  const DW = 'https://api.datawars2.ie/gw2';
+  const WEEKS = 114;          // k weeks back: 104 = two years ago, + 8 weeks before that for the chart
+  const TP_VERSION = 2;
+  const RECENT = 26;          // weeks of separate buy/sell history kept for steady flips
+  const TAX = 0.85;           // 5% listing fee + 10% exchange fee
+  S.tpHold = S.tpHold || 8;
+
+  // A fixed weekly grid (every 7th day since the epoch), so cached snapshots stay reusable.
+  const DAY = 864e5;
+  function weekDates() {
+    const todayIdx = Math.floor(Date.now() / DAY) - 1;              // yesterday: a complete day
+    const latest = todayIdx - (todayIdx % 7);
+    return Array.from({ length: WEEKS }, (_, i) => new Date((latest - 7 * i) * DAY).toISOString().slice(0, 10));
+  }
+
+  const TP_KINDS = [['season', '📅 Seasonal'], ['steady', '🔁 Steady flips']];
+  const FESTIVALS = [   // [name, emoji, from MM-DD, to MM-DD] by when prices peaked
+    ['Wintersday', '🎄', '11-28', '01-12'], ['Lunar New Year', '🧧', '01-20', '02-25'],
+    ['Super Adventure Festival', '🍄', '03-20', '04-30'], ['Dragon Bash', '🐉', '06-01', '07-15'],
+    ['Four Winds', '🌬️', '07-16', '08-31'], ['Halloween', '🎃', '10-01', '11-15'],
+  ];
+  function festivalOf(md) {
+    for (const [n, e, a, b] of FESTIVALS) if (a <= b ? md >= a && md <= b : md >= a || md <= b) return { n, e };
+    return null;
+  }
+
+  // ---- data -------------------------------------------------------------------------
+  let D = BOOT.tpData && BOOT.tpData.v === TP_VERSION ? BOOT.tpData : null;
+  function save() {
+    BOOT.tpData = D;
+    const s = JSON.stringify(D);
+    if (hasNative) native('saveCache', { name: 'tp-data', data: s });
+    else try { localStorage.setItem('gw2c.tp', s); } catch { /* too big for localStorage: fine for testing */ }
+  }
+  if (!D && !hasNative) try { D = JSON.parse(localStorage.getItem('gw2c.tp') || 'null'); } catch {}
+
+  async function dwJSON(url) {
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('DataWars2 HTTP ' + r.status);
+    return r.json();
+  }
+  const st = (m) => { $('#tp-status').textContent = m; };
+
+  let busy = false;
+  async function refresh(full) {
+    if (busy) return; busy = true; $('#tp-refresh').disabled = true;
+    try {
+      st('Fetching current prices…');
+      const live = await dwJSON(DW + '/v1/items/json?fields=id,name,buy_price,sell_price,7d_sell_sold,7d_buy_sold');
+      const items = {};
+      for (const i of live) {
+        if (((i['7d_sell_sold'] || 0) >= 50 || (i['7d_buy_sold'] || 0) >= 50) && (i.buy_price || 0) >= 20 && (i.sell_price || 0) > 0)
+          items[i.id] = [i.name, i.buy_price, i.sell_price, i['7d_sell_sold'] || 0, i['7d_buy_sold'] || 0];
+      }
+      const dates = weekDates();
+      const old = !full && D ? D : null;
+      const oldCol = {}; if (old) old.dates.forEach((d, i) => { oldCol[d] = i; });
+      const ids = Object.keys(items);
+      const mid = {}, bb = {}, ss = {};
+      for (const id of ids) { mid[id] = new Array(dates.length).fill(0); bb[id] = new Array(RECENT).fill(0); ss[id] = new Array(RECENT).fill(0); }
+      // reuse what we have
+      if (old) for (const id of ids) {
+        const o = old.mid[id]; if (!o) continue;
+        dates.forEach((d, j) => {
+          if (!(d in oldCol)) return;
+          const oj = oldCol[d];
+          mid[id][j] = o[oj] || 0;
+          if (j < RECENT && oj < RECENT && old.bb[id]) { bb[id][j] = old.bb[id][oj]; ss[id][j] = old.ss[id][oj]; }
+        });
+      }
+      const missing = dates.map((d, j) => [d, j]).filter(([d]) => !old || !(d in oldCol));
+      let done = 0;
+      await pool(missing, 4, async ([d, j]) => {
+        const end = new Date(Date.parse(d) + DAY).toISOString().slice(0, 10);
+        const rows = await dwJSON(`${DW}/v2/history/json?start=${d}&end=${end}&fields=itemID,buy_price_avg,sell_price_avg`);
+        for (const r of rows) {
+          const m = mid[r.itemID]; if (!m) continue;
+          const b = r.buy_price_avg || 0, s = r.sell_price_avg || 0;
+          if (b && s) {
+            m[j] = Math.round((b + s) / 2);
+            if (j < RECENT) { bb[r.itemID][j] = Math.round(b); ss[r.itemID][j] = Math.round(s); }
+          }
+        }
+        st(`Downloading price history (first time ~1 min)… ${Math.round((++done / missing.length) * 100)}%`);
+      });
+      D = { v: TP_VERSION, ts: Date.now(), dates, items, mid, bb, ss, fill: (old && old.fill) || {} };
+      save();
+      st('');
+      render();
+    } catch (e) {
+      st('Could not refresh prices: ' + e.message);
+    } finally { busy = false; $('#tp-refresh').disabled = false; }
+  }
+
+  // ---- analysis ----------------------------------------------------------------------
+  function analyse(H) {
+    const out = [];
+    for (const [id, [name, buy, sell, sold7, bsold7]] of Object.entries(D.items)) {
+      if (buy < 30 || sold7 < 140 || sell / buy > 1.5) continue;       // liquid, normal spread
+      const ser = D.mid[id]; if (!ser) continue;
+      const rs = [], peaks = [], when = [], buyW = [], buyR = [], sellW = [];
+      let ok = true;
+      for (const base of [52, 104]) {                                // k weeks back -> index k-1
+        const at = (k) => ser[k - 1] || 0;
+        const start = [base - 1, base, base + 1].map(at).filter(Boolean).sort((a, b) => a - b);
+        const win = []; for (let k = base - H; k <= base; k++) if (at(k)) win.push([k, at(k)]);
+        if (!start.length || win.length < H * 0.7) { ok = false; break; }
+        const s0 = start[Math.floor(start.length / 2)];
+        const sorted = win.map((w) => w[1]).sort((a, b) => b - a);
+        const pk = sorted.length > 1 ? sorted[1] : sorted[0];        // 2nd-highest week: ignore one-off spikes
+        const top = win.reduce((a, b) => (b[1] > a[1] ? b : a));
+        rs.push(pk / s0); peaks.push(pk); when.push(D.dates[top[0] - 1]);
+        // weeks from "now" (same calendar week that year): sell = highest week, buy = cheapest week before it
+        const wp = base - top[0];
+        let wb = 0, lowest = Infinity;
+        for (let w = 0; w <= wp; w++) { const v = at(base - w) || (w === 0 ? s0 : 0); if (v && v < lowest) { lowest = v; wb = w; } }
+        sellW.push(wp); buyW.push(wb); buyR.push(Math.min(lowest, s0) / s0);
+      }
+      if (!ok) continue;
+      const r = Math.min(...rs), midNow = (buy + sell) / 2;
+      const exp = Math.min(midNow * r, ((peaks[0] + peaks[1]) / 2) * 1.15);
+      // Wait to buy only if BOTH years got cheaper first (by 3%+); assume the smaller dip.
+      const dip = Math.max(...buyR), wait = dip <= 0.97 && Math.min(...buyW) > 0;
+      const buyAt = wait ? Math.round(buy * dip) : buy;
+      const profitNow = TAX * exp - buy, roiNow = profitNow / buy;
+      const profit = TAX * exp - buyAt, roi = profit / buyAt;
+      if (roi < 0.1 || r < 1.15) continue;
+      const buyWin = wait ? [Math.min(...buyW), Math.max(...buyW)] : null;
+      const sellWin = [Math.min(...sellW), Math.max(...sellW)];
+      // peak date shifted to this season (same week-of-year)
+      const nextPeak = (d, yrs) => new Date(Date.parse(d) + yrs * 364 * DAY);
+      const p1 = nextPeak(when[0], 1), p2 = nextPeak(when[1], 2);
+      const gapDays = Math.abs(p1 - p2) / DAY;
+      const md = (d) => d.toISOString().slice(5, 10);
+      const fest = festivalOf(md(p1)) || festivalOf(md(p2));
+      out.push({ kind: 'season', id: +id, name, buy, sell, sold7, bsold7, exp: Math.round(exp), profit: Math.round(profit), roi, rs, buyAt, buyWin, sellWin, roiNow, dip,
+        p1, p2, regular: gapDays <= 21, fest, ser });
+    }
+    return out.sort((a, b) => b.roi - a.roi);
+  }
+
+  // Steady flips: bid 1c over the top buy order, list 1c under the lowest listing.
+  function analyseSteady() {
+    const out = [];
+    for (const [id, [name, buy, sell, sold7, bsold7]] of Object.entries(D.items)) {
+      if (buy < 30 || sold7 < 140 || bsold7 < 140) continue;          // both sides trade 20+/day
+      const b = D.bb[id], s = D.ss[id]; if (!b) continue;
+      let n = 0, good = 0; const mids = [];
+      for (let j = 0; j < b.length; j++) if (b[j] && s[j]) {
+        n++; mids.push((b[j] + s[j]) / 2);
+        if ((TAX * s[j] - b[j]) / b[j] >= 0.05) good++;
+      }
+      if (n < 20 || good / n < 0.8) continue;                          // gap paid in 80%+ of weeks
+      mids.sort((x, y) => x - y);
+      const drift = (buy + sell) / 2 / mids[n >> 1];
+      if (drift < 0.85 || drift > 1.15) continue;                      // not trending away right now
+      const bid = buy + 1, ask = sell - 1, profit = Math.round(TAX * ask - bid), roi = profit / bid;
+      if (roi < 0.05) continue;
+      out.push({ kind: 'steady', id: +id, name, buy: bid, sell: ask, profit, roi, good, n, sold7, bsold7, b, s });
+    }
+    return out;
+  }
+
+  // ---- order size: fills before you're likely outbid -----------------------------------
+  const FILL_TTL = 6 * 36e5;
+  const fillQueue = []; let fillActive = 0, fillSaveTimer = null;
+  function niceCount(x) {
+    if (x < 20) return Math.max(1, Math.round(x));
+    const step = x < 200 ? 5 : x < 2000 ? 50 : x < 20000 ? 500 : 5000;
+    return Math.round(x / step) * step;
+  }
+  async function fetchFill(id) {
+    const start = new Date(Date.now() - 14 * DAY).toISOString().slice(0, 10);
+    const h = await dwJSON(`${DW}/v2/history/hourly/json?itemID=${id}&start=${start}&fields=date,buy_price_min,buy_price_max,buy_sold,sell_price_min,sell_price_max,sell_sold`);
+    h.sort((a, b) => (a.date < b.date ? -1 : 1));
+    if (h.length < 24) return null;
+    const last = Date.parse(h[h.length - 1].date);
+    let W = 0, sold = 0, moved = 0, sSold = 0, sMoved = 0;
+    h.forEach((r, j) => {
+      const w = Math.pow(0.5, (last - Date.parse(r.date)) / (3 * DAY));   // weighted: half-life 3 days
+      const prev = h[j - 1];
+      // buy side: the top bid moved (someone outbid it)
+      const up = (r.buy_price_max || 0) > (r.buy_price_min || 0) || (prev && (r.buy_price_max || 0) > (prev.buy_price_max || 0));
+      // sell side: the cheapest listing moved (someone undercut it)
+      const down = (r.sell_price_max || 0) > (r.sell_price_min || 0) || (prev && (r.sell_price_min || 0) < (prev.sell_price_min || 0));
+      W += w; sold += w * (r.buy_sold || 0); moved += w * (up ? 1 : 0);
+      sSold += w * (r.sell_sold || 0); sMoved += w * (down ? 1 : 0);
+    });
+    const life = (f) => (f >= 0.95 ? 0.5 : Math.min(24, 1 / Math.max(f, 1 / 24)));  // f = chance per hour it changes
+    const perH = sold / W, topH = life(moved / W);
+    const sPerH = sSold / W, lowH = life(sMoved / W);
+    return { v: 2, ts: Date.now(), perH, topH, est: Math.max(1, perH * topH), sPerH, lowH, sEst: Math.max(1, sPerH * lowH) };
+  }
+  const rate = (x) => (x >= 10 ? Math.round(x).toLocaleString() : x.toFixed(1));
+  const lifeTxt = (hrs) => (hrs < 1 ? 'under an hour' : hrs >= 24 ? 'a day or more' : `~${Math.round(hrs)}h`);
+  function fillHTML(fd, profit) {
+    if (!fd) return 'Order size: not enough recent hourly data';
+    const n = niceCount(fd.est);
+    let html = `<b>Order ~${n.toLocaleString()}</b> <span class="muted">· ~${rate(fd.perH)}/h sell into buy orders and a top bid usually lasts ${lifeTxt(fd.topH)} before it's outbid`
+      + (profit > 0 ? ` · ≈ ${coins(profit * n)} per order` : '') + '</span>';
+    // sell side: a data point, not part of the ranking
+    const per = niceCount(fd.sEst), relists = Math.max(1, Math.ceil(n / per));
+    const effort = relists <= 2 ? 'easy' : relists <= 6 ? 'some' : 'slow';
+    const perList = profit > 0 ? ` · ≈ ${coins(profit * Math.min(per, n))} per listing` : '';
+    html += `<div class="sellside ${effort}"><b>Sell ~${Math.min(per, n).toLocaleString()} per listing</b>`
+      + ` <span class="muted">before you're undercut (~${rate(fd.sPerH)}/h bought from listings; the cheapest listing usually lasts ${lifeTxt(fd.lowH)})`
+      + ` → ${relists === 1 ? 'one listing clears the order' : `~${relists} listings to sell all ${n.toLocaleString()}`}${perList}</span></div>`;
+    return html;
+  }
+  function pumpFills() {
+    while (fillActive < 3 && fillQueue.length) {
+      const el = fillQueue.shift(), id = el.dataset.fill;
+      fillActive++;
+      fetchFill(id).then((fd) => { D.fill[id] = fd || { ts: Date.now(), none: true }; })
+        .catch(() => {})
+        .finally(() => {
+          fillActive--;
+          paintFillFor(id);
+          clearTimeout(fillSaveTimer); fillSaveTimer = setTimeout(save, 3000);
+          pumpFills();
+        });
+    }
+  }
+  // The one-line answer at the top of each idea: how many to buy, at what, and what it should make.
+  function actHTML(fd, a) {
+    if (!fd) return '🛒 <b>Buy a small batch</b> <span class="muted">(not enough recent data to size the order)</span>';
+    const n = niceCount(fd.est), per = Math.min(niceCount(fd.sEst), n), listings = Math.max(1, Math.ceil(n / per));
+    const profit = +a.profit;
+    return `🛒 <b>Buy ${n.toLocaleString()}</b>${a.when ? ` ${a.when}` : ''} · <span title="Max buy price: the profit shown assumes you pay this or less">max ${coins(+a.price)} each</span>`
+      + ` → <b>sell</b>${a.sellwhen ? ` ${a.sellwhen}` : ''} at ~${coins(+a.sell)}`
+      + ` in ${listings === 1 ? 'one listing' : `~${listings} listings`}`
+      + (profit > 0 ? ` · ≈ <b class="pg">${coins(profit * n)}</b> profit` : '');
+  }
+  function paintFillFor(id) {
+    const fd = D.fill[id];
+    if (!(fd && (fd.none || fd.v === 2) && Date.now() - fd.ts < FILL_TTL)) return false;
+    document.querySelectorAll(`#tp-list .fill[data-fill="${id}"]`).forEach((el) => {
+      el.innerHTML = fd.none ? fillHTML(null) : fillHTML(fd, +el.dataset.profit);
+      const act = el.closest('.tpi') && el.closest('.tpi').querySelector('.act');
+      if (act) act.innerHTML = actHTML(fd.none ? null : fd, act.dataset);
+    });
+    // cards: "Buy N" and the per-order profit
+    document.querySelectorAll(`#tp-list [data-cbn="${id}"]`).forEach((el) => { el.textContent = fd.none ? 'a few' : niceCount(fd.est).toLocaleString(); });
+    document.querySelectorAll(`#tp-list [data-cpr="${id}"]`).forEach((el) => {
+      if (!fd.none) el.innerHTML = `≈ <b>${coins(Math.round(+el.dataset.profit * niceCount(fd.est) / 100) * 100)}</b> per order`;
+    });
+    return true;
+  }
+  const showFill = (el) => paintFillFor(el.dataset.fill);
+  const fillObserver = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (!e.isIntersecting) continue;
+      fillObserver.unobserve(e.target);
+      if (!showFill(e.target)) { if (e.target.classList.contains('fill')) e.target.textContent = 'Order size: estimating…'; fillQueue.push(e.target); }
+    }
+    pumpFills();
+  }, { rootMargin: '200px' });
+
+  // ---- render ------------------------------------------------------------------------
+  function coins(c) {
+    c = Math.round(c); const neg = c < 0; c = Math.abs(c);
+    const g = Math.floor(c / 10000), s = Math.floor((c % 10000) / 100), cu = c % 100;
+    const parts = [];
+    if (g) parts.push(`<span class="g">${g.toLocaleString()}g</span>`);
+    if ((g && (s || cu)) || (!g && s)) parts.push(`<span class="s">${s}s</span>`);
+    if (cu || (!g && !s)) parts.push(`<span class="c">${cu}c</span>`);
+    return (neg ? '−' : '') + parts.join(' ');
+  }
+  const coinsTxt = (c) => coins(c).replace(/<[^>]+>/g, '');
+  const shortDate = (d) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+
+  // week offset w (0 = the analysis' 'now') -> date this season: snapshot k=52-w was 52 weeks before
+  // latest-51 weeks, i.e. this year it falls on latest snapshot + (w+1) weeks.
+  const weekDate = (w) => new Date(Date.parse(D.dates[0]) + (w + 1) * 7 * DAY);
+  function weekRange([a, b]) {
+    if (b === 0) return 'now';
+    const f = (d, m) => d.toLocaleDateString(undefined, m ? { day: 'numeric', month: 'short' } : { day: 'numeric' });
+    const da = weekDate(Math.max(a, 0)), db = weekDate(b);
+    if (a === b) return '~' + f(da, true);
+    return '~' + (da.getMonth() === db.getMonth() ? f(da) : f(da, true)) + '–' + f(db, true);
+  }
+
+  // The years stacked on one calendar: x = weeks from today, y = price relative to that
+  // year's price at today's date (2.0 = "doubled from here"). Dashed: 2 years ago,
+  // gold: last year, white: this year up to now.
+  const PRE = 8;   // weeks shown before today
+  function spark(o, H) {
+    const POST = H + 4, at = (k) => (k >= 1 ? o.ser[k - 1] || 0 : 0);
+    const baseOf = (y) => {
+      if (y === 0) return (o.buy + o.sell) / 2;
+      const v = [52 * y - 1, 52 * y, 52 * y + 1].map(at).filter(Boolean).sort((p, q) => p - q);
+      return v.length ? v[Math.floor(v.length / 2)] : 0;
+    };
+    const lines = [2, 1, 0].map((y) => {
+      const b = baseOf(y), pts = [];
+      if (b) for (let w = -PRE; w <= (y ? POST : 0); w++) {
+        const v = y === 0 && w === 0 ? b : at(52 * y - w);
+        if (v) pts.push([w, v / b]);
+      }
+      return { y, pts };
+    });
+    const all = lines.flatMap((l) => l.pts.map((p) => p[1]));
+    if (all.length < 4) return '';
+    const W = 320, Hh = 84, L = 28, R = 4, T = 6, B = 14;
+    const lo = Math.min(0.9, ...all), hi = Math.max(1.1, ...all);
+    const x = (w) => L + ((w + PRE) / (PRE + POST)) * (W - L - R);
+    const yy = (r) => T + (1 - (r - lo) / (hi - lo)) * (Hh - T - B);
+    const path = (pts) => pts.map(([w, r], i) => (i ? 'L' : 'M') + x(w).toFixed(1) + ' ' + yy(r).toFixed(1)).join('');
+    let ticks = '';
+    for (let w = -PRE + 1; w <= POST; w++) {
+      const d = weekDate(w), prev = weekDate(w - 1);
+      if (d.getMonth() !== prev.getMonth()) {
+        const xm = x(w - (d.getDate() - 1) / 7);
+        ticks += `<line x1="${xm}" x2="${xm}" y1="${T}" y2="${Hh - B}" class="grid"/><text x="${xm + 2}" y="${Hh - 3}" class="lbl">${d.toLocaleDateString(undefined, { month: 'short' })}</text>`;
+      }
+    }
+    const pct = (r) => (r >= 1 ? '+' : '−') + Math.abs(Math.round((r - 1) * 100)) + '%';
+    const gl = [hi, 1, lo].map((r) => `<text x="${L - 3}" y="${yy(r) + 3}" class="lbl" text-anchor="end">${r === 1 ? 'now' : pct(r)}</text>`).join('');
+    return `<svg class="overlay" viewBox="0 0 ${W} ${Hh}"><title>Same calendar weeks stacked: white = this year, gold = last year, dashed = 2 years ago. Each line is scaled to its own price at today's date.</title>
+      ${ticks}<line x1="${L}" x2="${W - R}" y1="${yy(1)}" y2="${yy(1)}" class="one"/>
+      ${o.buyWin ? `<rect x="${x(o.buyWin[0] - 0.5)}" y="${T}" width="${x(o.buyWin[1] + 0.5) - x(o.buyWin[0] - 0.5)}" height="${Hh - T - B}" class="bwin"/>` : ''}
+      <rect x="${x(o.sellWin[0] - 0.5)}" y="${T}" width="${x(o.sellWin[1] + 0.5) - x(o.sellWin[0] - 0.5)}" height="${Hh - T - B}" class="swin"/>
+      <line x1="${x(0)}" x2="${x(0)}" y1="${T}" y2="${Hh - B}" class="nowl"/>${gl}
+      ${lines.map((l) => (l.pts.length > 1 ? `<path d="${path(l.pts)}" class="y${l.y}"/>` : '')).join('')}</svg>`;
+  }
+
+  // Steady flips: last 26 weeks of buy (green) and sell (gold) prices, oldest -> newest.
+  function flipChart(o) {
+    const b = o.b.slice().reverse(), s = o.s.slice().reverse(), n = b.length;
+    const vals = b.concat(s).filter(Boolean); if (vals.length < 4) return '';
+    const W = 320, Hh = 50, L = 4, R = 4, T = 4, B = 4;
+    const lo = Math.min(...vals), hi = Math.max(...vals);
+    const x = (i) => L + (i / (n - 1)) * (W - L - R), y = (v) => T + (1 - (v - lo) / (hi - lo || 1)) * (Hh - T - B);
+    const path = (a) => a.map((v, i) => (v ? `${x(i).toFixed(1)} ${y(v).toFixed(1)}` : null)).filter(Boolean).map((p, i) => (i ? 'L' : 'M') + p).join('');
+    return `<svg class="overlay" viewBox="0 0 ${W} ${Hh}"><title>Last 26 weeks: green = buy orders, gold = sell listings. The gap between them is the flip margin.</title>
+      <path d="${path(b)}" class="fb"/><path d="${path(s)}" class="y1"/></svg>`;
+  }
+
+  // gold: profit each x units that change hands per day (whichever side is slower) = size of the opportunity
+  // realistic: what one buy order actually makes = profit each x how many fill before you're outbid.
+  const freshFill = (o) => { const f = D.fill[o.id]; return f && !f.none && f.v === 2 && Date.now() - f.ts < FILL_TTL ? f : null; };
+  const proxyEst = (o) => (Math.min(o.sold7, o.bsold7 || o.sold7) / 7 / 24) * 6;   // until estimated: ~6h of fills
+  const perOrder = (o) => { const f = freshFill(o); return o.profit * niceCount(f ? f.est : proxyEst(o)); };
+  const buyNow = (o) => o.kind === 'steady' || !o.buyWin;
+  const SORTS = {
+    real: (a, b) => (buyNow(b) - buyNow(a)) || perOrder(b) - perOrder(a),
+    gold: (a, b) => b.profit * Math.min(b.sold7, b.bsold7 || b.sold7) - a.profit * Math.min(a.sold7, a.bsold7 || a.sold7),
+    roi: (a, b) => b.roi - a.roi,
+    each: (a, b) => b.profit - a.profit,
+  };
+
+  // ---- budget plan ---------------------------------------------------------------------
+  // How much of an idea you can realistically do: one top order per TP check while buying,
+  // one listing per check while selling, never more than 25% of what the market trades a day.
+  function capacity(o) {
+    const fd = freshFill(o); if (!fd || o.profit <= 0) return null;
+    const c = +S.tpChecks || 2;
+    const buyDay = Math.min(niceCount(fd.est) * c, fd.perH * 24 * 0.25);
+    const sellDay = Math.min(niceCount(fd.sEst) * c, fd.sPerH * 24 * 0.25);
+    if (o.kind === 'steady') {                       // a week of flipping, ~2 days of stock in flight
+      const perDay = Math.floor(Math.min(buyDay, sellDay)); if (perDay < 1) return null;
+      return { qty: perDay * 7, perDay, buyDays: 7, capital: perDay * 2 * o.buy, profit: perDay * 7 * o.profit, steady: true };
+    }
+    const buyDays = o.buyWin ? (o.buyWin[1] - o.buyWin[0] + 1) * 7 : Math.min(21, Math.max(3, o.sellWin[0] * 7 - 7));
+    const sellDays = Math.max(7, (o.sellWin[1] - o.sellWin[0] + 1) * 7);
+    const qty = Math.floor(Math.min(buyDay * buyDays, sellDay * sellDays)); if (qty < 1) return null;
+    return { qty, perDay: qty / buyDays, buyDays, sellDays, capital: qty * o.buyAt, profit: qty * o.profit };
+  }
+  // Pick the ideas that make the most gold in total, up to the number of items you want to juggle,
+  // until the budget runs out (the last one may be partly funded).
+  function makePlan(list) {
+    const budget = Math.max(0, +S.tpBudget || 0) * 10000, slots = +S.tpSlots || 10;
+    let left = budget, profit = 0, room = 0;
+    const cands = list.map((o) => ({ o, cap: capacity(o) })).filter((x) => x.cap)
+      .sort((a, b) => b.cap.profit - a.cap.profit);
+    const rows = [];
+    for (const { o, cap } of cands) {
+      if (rows.length >= slots) break;
+      room += cap.capital;
+      if (left <= 0) continue;
+      const frac = Math.min(1, left / cap.capital), qty = Math.floor(cap.qty * frac);
+      if (qty < 1) continue;
+      const capital = Math.round(cap.capital * frac), pr = Math.round(qty * o.profit);
+      left -= capital; profit += pr;
+      o.plan = { ...cap, qty, perDay: cap.perDay * frac, capital, profit: pr, partial: frac < 1 };
+      rows.push(o);
+    }
+    return { rows: rows.sort((a, b) => b.plan.profit - a.plan.profit), budget, invested: budget - left, profit, room };
+  }
+  const sv = (c) => Math.round(c / 100) * 100;   // plan totals: nearest silver
+  function planLine(o) {
+    const p = o.plan; if (!p) return '';
+    const per = p.perDay >= 10 ? Math.round(p.perDay).toLocaleString() : p.perDay.toFixed(1);
+    return p.steady
+      ? `<div class="planl">📦 <b>Your plan:</b> flip ~${per} a day for a week (${p.qty.toLocaleString()} total) · ~${coins(sv(p.capital))} tied up in stock → ≈ <b>${coins(sv(p.profit))}</b> profit/week${p.partial ? ' <span class="muted">(budget-limited)</span>' : ''}</div>`
+      : `<div class="planl">📦 <b>Your plan:</b> buy ${p.qty.toLocaleString()} over ~${p.buyDays} days (~${per} a day) · ${coins(sv(p.capital))} in → ≈ <b>${coins(sv(p.profit))}</b> profit${p.partial ? ' <span class="muted">(budget-limited)</span>' : ''}</div>`;
+  }
+
+  function renderKeep() { const y = window.scrollY; render(); window.scrollTo(0, y); }
+  let estimating = false;
+  async function estimateThenRender(need) {
+    if (estimating) return; estimating = true;
+    let done = 0;
+    try {
+      await pool(need, 6, async (o) => {
+        try { D.fill[o.id] = (await fetchFill(o.id)) || { ts: Date.now(), none: true }; } catch { D.fill[o.id] = { ts: Date.now(), none: true }; }
+        st(`Estimating order sizes for ranking… ${++done}/${need.length}`);
+        if (done % 10 === 0 && done < need.length) renderKeep();   // let the plan fill in as we go
+      });
+      save();
+    } finally { estimating = false; st(''); render(); }
+  }
+
+  function render() {
+    if (!D) return;
+    const H = +S.tpHold;
+    const q = $('#tp-search').value.trim().toLowerCase(), regOnly = $('#tp-regular').checked;
+    const kinds = S.tpKindSel, wantSeason = !kinds.length || kinds.includes('season');
+    // a season filter is about seasonal items, so it hides flips unless "Steady flips" is picked too
+    const wantSteady = kinds.length ? kinds.includes('steady') : !S.tpFestSel.length;
+    $('#tp').classList.toggle('steady-only', !wantSeason);
+    const all = analyse(H);
+    // season chips from what's present
+    const fests = new Set(all.map((o) => (o.fest ? o.fest.n : '-')));
+    const fs = S.tpFestSel.filter((n) => fests.has(n));
+    const chip = (k, label, sel, attr) => `<button class="tchip ${sel.includes(k) ? 'on' : ''} ${sel.length && !sel.includes(k) ? 'off' : ''}" ${attr}="${esc(k)}" title="Click to add/remove; none selected shows all">${label}</button>`;
+    $('#tp-kinds').innerHTML = TP_KINDS.map(([k, l]) => chip(k, l, kinds, 'data-tpkind')).join('')
+      + (kinds.length ? ' <button class="link small" data-tpkind-clear>show all</button>' : '');
+    $('#tp-fests').innerHTML = FESTIVALS.filter(([n]) => fests.has(n)).map(([n, e]) => chip(n, `${e} ${esc(n)}`, fs, 'data-tpfest')).join('')
+      + (fests.has('-') ? chip('-', 'Other / no festival', fs, 'data-tpfest') : '')
+      + (fs.length ? ' <button class="link small" data-tpfest-clear>show all</button>' : '');
+    const seasonal = !wantSeason ? [] : all.filter((o) => (!regOnly || o.regular)
+      && (!fs.length || fs.includes(o.fest ? o.fest.n : '-')));
+    const inSeason = new Set(all.map((o) => o.id));
+    const steady = !wantSteady ? [] : analyseSteady().filter((o) => !inSeason.has(o.id));
+    const total = seasonal.length + steady.length;
+    ideaLimit = {}; for (const o of seasonal.concat(steady)) ideaLimit[o.id] = o.kind === 'steady' ? o.buy : o.buyAt;
+    const list = seasonal.concat(steady).filter((o) => !q || o.name.toLowerCase().includes(q))
+      .sort(SORTS[$('#tp-sort').value] || SORTS.roi);
+    const sortBy = $('#tp-sort').value;
+    $('#tp').classList.toggle('plan-mode', sortBy === 'plan');
+    list.forEach((o) => { delete o.plan; });
+    let planHead = '';
+    if (sortBy === 'plan') {
+      // order sizes for the best ~100 by return, then spread the budget over them
+      const need = list.slice(0, 100).filter((o) => !freshFill(o) && !(D.fill[o.id] && D.fill[o.id].none && Date.now() - D.fill[o.id].ts < FILL_TTL));
+      if (need.length) estimateThenRender(need);
+      const P = makePlan(list.slice(0, 100));
+      list.length = 0; list.push(...P.rows);
+      const g = (c) => coins(sv(c));
+      planHead = `<div class="plansum">💰 <b>Plan for ${g(P.budget)}</b>: ${P.rows.length} items · <b>${g(P.invested)}</b> invested → ≈ <b class="pg">${g(P.profit)}</b> expected profit
+        <div class="small muted">${need.length ? `Still estimating order sizes for ${need.length} more items; the plan will update. ` : ''}Seasonal profits arrive when you sell (see each sell window); flip profits are per week of flipping.
+        ${P.budget - P.invested > 10000 && !need.length ? ` <b>${g(P.budget - P.invested)} can't be put to work</b> with ${+S.tpSlots || 10} items at this checking rate (they only absorb ~${g(P.room)}) — juggle more items or check more often to use it.` : ''}</div></div>`;
+    }
+    if (sortBy === 'real') {
+      // make sure the strongest candidates have real order-size estimates before ranking on them
+      const need = list.slice(0, 60).filter((o) => !freshFill(o) && !(D.fill[o.id] && D.fill[o.id].none && Date.now() - D.fill[o.id].ts < FILL_TTL));
+      if (need.length) { estimateThenRender(need); if (!list.some(freshFill)) { st(`Estimating order sizes… 0/${need.length}`); } }
+    }
+    list.splice(80);
+    const asOf = new Date(D.ts);
+    const focus = list.find((o) => o.id === S.tpFocus) || null;
+    $('#tp-list').innerHTML = planHead + `<p class="small muted">Showing ${list.length} of ${total} items · prices as of ${fmtWhen(D.ts)}${Date.now() - D.ts > 12 * 36e5 ? ' <b>(old — press Refresh prices)</b>' : ''}</p>` + (focus && focus.kind !== 'steady' ? `<p class="tp-legend">Charts:<i style="color:#f4f2ec"></i>this year<i style="color:var(--accent)"></i>last year<i style="color:#7f8aa3;border-top-style:dashed"></i>2 years ago · scaled to each year's price on today's date · <span class="when-buy">▮ buy</span> <span class="when-sell">▮ sell</span> windows</p>` : '') +
+      (focus ? `<div class="focus"><div class="focus-h">📌 <b>Details</b> <span class="muted">— click any card to show it here</span> <button class="link" id="tp-unfocus">close</button></div>${rowHTML(focus, H)}</div>` : '')
+      + (list.length ? `<div class="cards">${list.map((o) => cardHTML(o, focus)).join('')}</div>` : '<p class="empty">Nothing matches.</p>');
+    document.querySelectorAll('#tp-list [data-fill]').forEach((el) => { if (!showFill(el)) fillObserver.observe(el); });
+    paintOrders();
+  }
+  function rowHTML(o, H) { return o.kind === 'steady' ? steadyHTML(o) : seasonalHTML(o, H); }
+  function seasonalHTML(o, H) {
+    return `<div class="tpi">
+        <div class="top"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search">${o.fest ? `<span title="${esc(o.fest.n)}">${o.fest.e}</span> ` : ''}${esc(o.name)}</span>
+          <span class="ob" data-ob="${o.id}"></span>
+          <span class="roi" title="Profit per item after the 15% TP fees">+${Math.round(o.roi * 100)}%</span></div>
+        <div class="act" data-price="${o.buyAt}" data-sell="${o.exp}" data-profit="${o.profit}"
+          data-when="${o.buyWin ? esc(weekRange(o.buyWin)) : 'now'}" data-sellwhen="${esc(weekRange(o.sellWin))}">🛒 Working out how many to buy…</div>
+        ${planLine(o)}
+        <div class="myord" data-my="${o.id}"></div>
+        <div class="tpline"><span class="when-buy">Buy ${o.buyWin ? weekRange(o.buyWin) : 'now'}</span> ~${coins(o.buyAt)}
+          → <span class="when-sell">Sell ${weekRange(o.sellWin)}</span> ~${coins(o.exp)} · <b>${coins(o.profit)}</b> each</div>
+        ${o.buyWin ? `<div class="tpline muted">Both years dipped ~${Math.round((1 - o.dip) * 100)}%+ first · buying today instead: ${o.roiNow >= 0 ? '+' : ''}${Math.round(o.roiNow * 100)}%</div>` : ''}
+        <div class="tpline muted">Peaked ~${shortDate(o.p1)} last year (×${o.rs[0].toFixed(2)}), ~${shortDate(o.p2)} the year before (×${o.rs[1].toFixed(2)})
+          ${o.regular ? '<span class="tag reg">regular</span>' : '<span class="tag">irregular</span>'} · ~${Math.round(o.sold7 / 7).toLocaleString()} sold/day</div>
+        ${spark(o, H)}
+        <div class="tpline fill" data-fill="${o.id}" data-profit="${o.profit}"></div>
+        <div class="links"><button class="copy" data-copyname="${esc(o.name)}" title="Copy name for the TP search">⧉</button>
+          <a href="#" data-open="https://www.gw2bltc.com/en/item/${o.id}">gw2bltc chart</a>
+          <a href="#" data-open="${esc(wikiURL(o.name))}">wiki</a></div>
+      </div>`;
+  }
+  // Compact card: how many to buy, then when to sell (holding) or "flip anytime", and the profit.
+  function cardHTML(o, focus) {
+    const p = o.plan, steady = o.kind === 'steady';
+    const per = p ? (p.perDay >= 10 ? Math.round(p.perDay).toLocaleString() : p.perDay.toFixed(1)) : '';
+    const icon = steady ? '🔁' : o.fest ? o.fest.e : '📅';
+    const buy = p
+      ? (steady ? `Buy ~${per}/day` : `Buy ${p.qty.toLocaleString()}${o.buyWin ? ' ' + weekRange(o.buyWin) : ''} <span class="muted">over ~${p.buyDays}d</span>`)
+      : `Buy <span data-cbn="${o.id}">…</span>${steady ? '' : ' ' + (o.buyWin ? weekRange(o.buyWin) : 'now')}`;
+    const sell = steady
+      ? `<span class="muted">🔁 flip anytime</span> · list ~${coins(o.sell)}`
+      : `<span class="when-sell">Hold → sell ${weekRange(o.sellWin)}</span> ~${coins(o.exp)}`;
+    const profit = p
+      ? `≈ <b>${coins(sv(p.profit))}</b>${steady ? '/week' : ''}`
+      : `<span data-cpr="${o.id}" data-profit="${o.profit}">${coins(o.profit)} each</span>`;
+    return `<div class="tcard ${steady ? 'steady' : ''} ${focus && focus.id === o.id ? 'sel' : ''}" data-focus="${o.id}" data-fill="${o.id}" title="Click for the chart and details">
+      <div class="ch"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search">${icon} ${esc(o.name)}</span><span class="ob" data-ob="${o.id}"></span></div>
+      <div class="cl" title="Max buy price: the profit shown assumes you pay this or less"><span class="when-buy">${buy}</span> · max ${coins(steady ? o.buy : o.buyAt)}</div>
+      <div class="cl">${sell}</div>
+      <div class="cp">${profit} <span class="roi">+${Math.round(o.roi * 100)}%</span></div>
+    </div>`;
+  }
+  function steadyHTML(o) {
+    return `<div class="tpi steady">
+      <div class="top"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search"><span title="Steady flip (not seasonal)">🔁</span> ${esc(o.name)}</span>
+        <span class="ob" data-ob="${o.id}"></span>
+        <span class="roi" title="Profit per item after the 15% TP fees">+${Math.round(o.roi * 100)}%</span></div>
+      <div class="act" data-price="${o.buy}" data-sell="${o.sell}" data-profit="${o.profit}" data-when="" data-sellwhen="">🛒 Working out how many to buy…</div>
+      ${planLine(o)}
+      <div class="myord" data-my="${o.id}"></div>
+      <div class="tpline"><span class="when-buy">Buy order</span> ~${coins(o.buy)} → <span class="when-sell">list</span> ~${coins(o.sell)} · <b>${coins(o.profit)}</b> each</div>
+      <div class="tpline muted">Steady flip: the gap paid after fees in ${o.good} of the last ${o.n} weeks · ~${Math.round(o.sold7 / 7).toLocaleString()}/day bought from listings · ~${Math.round(o.bsold7 / 7).toLocaleString()}/day sold to buy orders</div>
+      ${flipChart(o)}
+      <div class="tpline fill" data-fill="${o.id}" data-profit="${o.profit}"></div>
+      <div class="links"><button class="copy" data-copyname="${esc(o.name)}" title="Copy name for the TP search">⧉</button>
+        <a href="#" data-open="https://www.gw2bltc.com/en/item/${o.id}">gw2bltc chart</a>
+        <a href="#" data-open="${esc(wikiURL(o.name))}">wiki</a></div>
+    </div>`;
+  }
+
+  // ---- your own TP orders (official API, needs the 'tradingpost' key permission) --------
+  // The API refreshes your order list about every 5 minutes; prices are live.
+  let MY = null, myBusy = false;
+  async function paged(path, key) {
+    const out = [];
+    for (let page = 0; page < 20; page++) {
+      let r;
+      try { r = await getJSON(`${API}${path}?page_size=200&page=${page}&access_token=${encodeURIComponent(key)}`); }
+      catch (e) { if (page && /page/i.test(e.message)) break; throw e; }
+      out.push(...r); if (r.length < 200) break;
+    }
+    return out;
+  }
+  async function loadMyOrders() {
+    const box = $('#tp-orders');
+    if (!S.apiKey) { box.innerHTML = '<span class="muted">To see whether your own bids are still on top, add an API key with the <b>tradingpost</b> permission (Mastery tab → key).</span>'; return; }
+    if (myBusy) return; myBusy = true;
+    box.innerHTML = '<span class="muted">Checking your Trading Post orders…</span>';
+    try {
+      const tok = await getJSON(`${API}/tokeninfo?access_token=${encodeURIComponent(S.apiKey)}`);
+      if (!(tok.permissions || []).includes('tradingpost')) {
+        box.innerHTML = '<span class="muted">Your API key lacks the <b>tradingpost</b> permission, so your own orders can\'t be checked. Make a key with account, progression and tradingpost and paste it in the Mastery tab (Change key).</span>';
+        MY = null; return;
+      }
+      const [buys, sells] = await Promise.all([paged('/commerce/transactions/current/buys', S.apiKey), paged('/commerce/transactions/current/sells', S.apiKey)]);
+      const ids = [...new Set(buys.concat(sells).map((t) => t.item_id))];
+      const live = {}, names = {};
+      for (let i = 0; i < ids.length; i += 200) {
+        const chunk = ids.slice(i, i + 200).join(',');
+        const [pr, it] = await Promise.all([getJSON(`${API}/commerce/prices?ids=${chunk}`).catch(() => []), getJSON(`${API}/items?ids=${chunk}`).catch(() => [])]);
+        for (const p of pr) live[p.id] = { buy: p.buys.unit_price, sell: p.sells.unit_price };
+        for (const x of it) names[x.id] = x.name;
+      }
+      const by = {};
+      const add = (t, side) => { const o = (by[t.item_id] = by[t.item_id] || { id: t.item_id, buyQty: 0, sellQty: 0 });
+        if (side === 'b') { o.buyQty += t.quantity; o.myBid = Math.max(o.myBid || 0, t.price); }
+        else { o.sellQty += t.quantity; o.myAsk = Math.min(o.myAsk || Infinity, t.price); } };
+      buys.forEach((t) => add(t, 'b')); sells.forEach((t) => add(t, 's'));
+      for (const o of Object.values(by)) {
+        const l = live[o.id] || {};
+        o.name = names[o.id] || (D && D.items[o.id] && D.items[o.id][0]) || '#' + o.id;
+        o.topBid = l.buy || 0; o.lowAsk = l.sell || 0;
+        if (o.buyQty) o.bidOk = o.myBid >= o.topBid;
+        if (o.sellQty) o.askOk = o.myAsk <= o.lowAsk;
+      }
+      MY = { ts: Date.now(), by };
+    } catch (e) {
+      box.innerHTML = '<span class="muted">Could not check your orders: ' + esc(e.message) + '</span>'; MY = null; return;
+    } finally { myBusy = false; }
+    paintOrders();
+  }
+  // per-idea advice: compare the live top bid with the price this idea was worked out at
+  // buy price each current idea was worked out at (set by render) — "is re-bidding still worth it?"
+  let ideaLimit = {};
+  function advice(o) {
+    if (!o.buyQty || o.bidOk) return null;
+    const limit = ideaLimit[o.id];
+    if (!limit) return 'other';                       // not one of today's ideas: just report it
+    return o.topBid + 1 <= limit ? 'rebid' : 'leave';
+  }
+  function badgeHTML(o) {
+    const out = [];
+    if (o.buyQty) out.push(o.bidOk
+      ? `<span class="pill ok" title="Your buy order at ${esc(coinsTxt(o.myBid))} is the highest bid">✓ Your bid is highest</span>`
+      : `<span class="pill bad" title="Yours ${esc(coinsTxt(o.myBid))} · highest bid now ${esc(coinsTxt(o.topBid))}">✗ Outbid by ${coinsTxt(o.topBid - o.myBid)}</span>`);
+    if (o.sellQty) out.push(o.askOk
+      ? `<span class="pill ok" title="Your listing at ${esc(coinsTxt(o.myAsk))} is the cheapest">✓ Your listing is cheapest</span>`
+      : `<span class="pill bad" title="Yours ${esc(coinsTxt(o.myAsk))} · cheapest now ${esc(coinsTxt(o.lowAsk))}">✗ Undercut by ${coinsTxt(o.myAsk - o.lowAsk)}</span>`);
+    return out.join(' ');
+  }
+  function paintOrders() {
+    const box = $('#tp-orders');
+    document.querySelectorAll('#tp-list .ob').forEach((el) => { el.innerHTML = ''; });
+    document.querySelectorAll('#tp-list .myord').forEach((el) => { el.innerHTML = ''; });
+    if (!MY) return;
+    const list = Object.values(MY.by);
+    const nm = (o, extra) => `<span class="copyable" data-copyname="${esc(o.name)}" title="Click to copy the name">${esc(o.name)}</span>${extra ? ` <span class="muted">${extra}</span>` : ''}`;
+    const buys = list.filter((o) => o.buyQty), sells = list.filter((o) => o.sellQty);
+    const top = buys.filter((o) => o.bidOk), rebid = buys.filter((o) => advice(o) === 'rebid');
+    const leave = buys.filter((o) => advice(o) === 'leave'), other = buys.filter((o) => advice(o) === 'other');
+    const under = sells.filter((o) => !o.askOk);
+    const line = (label, cls, items, fmt) => items.length ? `<div class="osl ${cls}">${label} ${items.map(fmt).join(', ')}</div>` : '';
+    box.innerHTML = `<div class="ordsum"><b>Your TP orders</b> <span class="muted">(checked ${fmtWhen(MY.ts)}; GW2 updates this list every ~5 min)</span>
+      <button class="link" id="tp-orders-refresh" title="Check again">↻</button>
+      ${!list.length ? '<div class="muted">You have no open buy orders or listings.</div>' : ''}
+      ${buys.length ? `<div>Your bids: <span class="pill ok">✓ ${top.length} highest</span> <span class="pill ${buys.length - top.length ? 'bad' : 'ok'}">✗ ${buys.length - top.length} outbid</span>
+        ${sells.length ? ` · Your listings: <span class="pill ok">✓ ${sells.length - under.length} cheapest</span> <span class="pill ${under.length ? 'bad' : 'ok'}">✗ ${under.length} undercut</span>` : ''}</div>` : ''}
+      ${line('👉 <b>Re-bid</b>:', 'act', rebid, (o) => nm(o, `at ${coinsTxt(o.topBid + 1)}`))}
+      ${line('🛑 <b>Don\'t re-bid</b> (highest bid is over your max buy price):', '', leave, (o) => nm(o, `highest bid ${coinsTxt(o.topBid)}, max ${coinsTxt(ideaLimit[o.id])}`))}
+      ${line('✗ Outbid (not in this list, so no max buy price):', 'muted', other, (o) => nm(o, `highest bid ${coinsTxt(o.topBid)}`))}
+      ${line('🏷️ <b>Relist</b> (undercut):', '', under, (o) => nm(o, `cheapest listing ${coinsTxt(o.lowAsk)}`))}</div>`;
+    for (const o of list) {
+      document.querySelectorAll(`#tp-list .ob[data-ob="${o.id}"]`).forEach((el) => { el.innerHTML = badgeHTML(o); });
+      document.querySelectorAll(`#tp-list .myord[data-my="${o.id}"]`).forEach((el) => {
+        const lines = [], adv = advice(o);
+        if (o.buyQty) {
+          const left = `${o.buyQty.toLocaleString()} left to buy`;
+          if (o.bidOk) lines.push(`✓ <b>Your bid is highest.</b> Your bid: ${coins(o.myBid)} · ${left}. Nothing to do.`);
+          else if (adv === 'leave') lines.push(`🛑 <b>Outbid — don't re-bid.</b> Your bid: ${coins(o.myBid)} · Highest bid: ${coins(o.topBid)} · Max buy price: ${coins(ideaLimit[o.id])} · ${left}.`);
+          else if (adv === 'rebid') lines.push(`👉 <b>Outbid — re-bid at ${coins(o.topBid + 1)}.</b> Your bid: ${coins(o.myBid)} · Highest bid: ${coins(o.topBid)} · Max buy price: ${coins(ideaLimit[o.id])} · ${left}.`);
+          else lines.push(`✗ <b>Outbid.</b> Your bid: ${coins(o.myBid)} · Highest bid: ${coins(o.topBid)} · ${left}.`);
+        }
+        if (o.sellQty) lines.push(o.askOk ? `✓ <b>Your listing is cheapest.</b> Your price: ${coins(o.myAsk)} · ${o.sellQty.toLocaleString()} left to sell. Nothing to do.`
+          : `🏷️ <b>Undercut — relist.</b> Your price: ${coins(o.myAsk)} · Cheapest listing: ${coins(o.lowAsk)} · ${o.sellQty.toLocaleString()} left to sell.`);
+        el.innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
+      });
+    }
+  }
+  document.addEventListener('click', (e) => { if (e.target.id === 'tp-orders-refresh') loadMyOrders(); });
+  document.addEventListener('click', (e) => {
+    if (e.target.id === 'tp-unfocus') { S.tpFocus = null; store.save(); renderKeep(); return; }
+    const c = e.target.closest('#tp-list .tcard[data-focus]');
+    if (!c || e.target.closest('[data-copyname]')) return;
+    S.tpFocus = +c.dataset.focus; store.save(); render();
+    const f = document.querySelector('#tp-list .focus'); if (f) f.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
+
+  // ---- wiring ------------------------------------------------------------------------
+  $('#tp-hold').value = String(S.tpHold);
+  $('#tp-regular').checked = !!S.tpRegular;
+  $('#tp-hold').addEventListener('change', (e) => { S.tpHold = +e.target.value; store.save(); render(); });
+  $('#tp-regular').addEventListener('change', (e) => { S.tpRegular = e.target.checked; store.save(); render(); });
+  remember('#tp-search', 'tpSearch');
+  $('#tp-search').addEventListener('input', render);
+  $('#tp-sort').value = S.tpSort || 'plan';
+  S.tpBudget = S.tpBudget || 300; S.tpChecks = S.tpChecks || 2;
+  $('#tp-budget').value = S.tpBudget; $('#tp-checks').value = String(S.tpChecks);
+  $('#tp-budget').addEventListener('change', (e) => { S.tpBudget = Math.max(1, +e.target.value || 300); store.save(); render(); });
+  S.tpSlots = S.tpSlots || 10; $('#tp-slots').value = String(S.tpSlots);
+  $('#tp-slots').addEventListener('change', (e) => { S.tpSlots = +e.target.value; store.save(); render(); });
+  $('#tp-checks').addEventListener('change', (e) => { S.tpChecks = +e.target.value; store.save(); render(); });
+  $('#tp-sort').addEventListener('change', (e) => { S.tpSort = e.target.value; store.save(); render(); });
+  S.tpKindSel = S.tpKindSel || (S.tpKind ? [S.tpKind] : []); delete S.tpKind;
+  S.tpFestSel = S.tpFestSel || (S.tpFest ? [S.tpFest] : []); delete S.tpFest;
+  document.getElementById('tp').addEventListener('click', (e) => {
+    const k = e.target.closest('[data-tpkind]'), f = e.target.closest('[data-tpfest]');
+    if (k) S.tpKindSel = toggleIn(S.tpKindSel, k.dataset.tpkind);
+    else if (f) S.tpFestSel = toggleIn(S.tpFestSel, f.dataset.tpfest);
+    else if (e.target.matches('[data-tpkind-clear]')) S.tpKindSel = [];
+    else if (e.target.matches('[data-tpfest-clear]')) S.tpFestSel = [];
+    else return;
+    store.save(); render();
+  });
+  $('#tp-refresh').addEventListener('click', () => { refresh(false); loadMyOrders(); });
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-copyname]');
+    if (!b) return;
+    if (hasNative) native('copy', { text: b.dataset.copyname }); else navigator.clipboard && navigator.clipboard.writeText(b.dataset.copyname);
+    toast('Copied "' + b.dataset.copyname + '" — paste it in the Trading Post search');
+  });
+
+  let opened = false;
+  window.tpOpen = () => {
+    if (opened) { if (!MY || Date.now() - MY.ts > 5 * 6e4) loadMyOrders(); return; }
+    opened = true;
+    loadMyOrders();
+    if (!D) { refresh(true); return; }
+    render();
+    if (Date.now() - D.ts > 12 * 36e5 || D.dates.length < WEEKS) refresh(false);   // stale, or an older cache with less history   // stale: prices + any new week only
+  };
+  if (S.tab === 'tp') document.querySelector('.tab[data-tab=tp]').click();
+})();

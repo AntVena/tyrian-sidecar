@@ -1,0 +1,68 @@
+# GW2 Companion
+
+A small desktop window to keep next to Guild Wars 2, with some of what Blish HUD offers on Windows. It runs on **macOS** and **Linux** and doesn't touch the game itself.
+
+- **Timers**: world bosses, map metas, festivals and more from the GW2 Wiki schedule. Each event shows its start, end and when to start grouping, with the closest waypoint (click to copy it into chat). Filter by expansion and type (several at once). ★ events can send you a desktop alert.
+- **Mastery**: your missing mastery points, grouped by region, with where to find each one and the waypoint to get there. Needs a GW2 API key with the `account` and `progression` permissions.
+- **Trading Post**: buy-and-hold ideas from the last two years of seasonal price patterns (e.g. Wintersday items), plus steady flips. Each idea shows how many to buy so your order fills before you're outbid, when to sell, and a plan for your budget. With the `tradingpost` permission it also shows whether your bids and listings are still on top.
+
+## Install
+
+### macOS
+
+Needs the Xcode command line tools (`xcode-select --install`).
+
+```bash
+./macos/build.sh
+```
+
+This builds `GW2 Companion.app` and installs it to `/Applications`. Use `--no-install` to only build into `build/`.
+
+### Linux
+
+Needs Python 3 with GTK 3 and WebKitGTK:
+
+| Distro | Command |
+| --- | --- |
+| Debian, Ubuntu, Mint, Pop!_OS | `sudo apt install python3-gi gir1.2-webkit2-4.1 libnotify-bin` |
+| Fedora | `sudo dnf install python3-gobject webkit2gtk4.1 libnotify` |
+| Arch, Manjaro, SteamOS | `sudo pacman -S python-gobject webkit2gtk-4.1 libnotify` |
+
+Then install for your user (no root needed):
+
+```bash
+./linux/install.sh
+```
+
+Start **GW2 Companion** from your app menu, or run `gw2-companion`. To run it straight from the repo instead: `./linux/gw2-companion.py`.
+
+"On top" uses the window manager's keep-above hint. It works on X11 and most Wayland desktops, but some Wayland compositors ignore it.
+
+## Where things are stored
+
+| | macOS | Linux |
+| --- | --- | --- |
+| Settings and caches | `~/Library/Application Support/GW2Companion/` | `~/.config/gw2-companion/` |
+
+Files are readable only by you (mode 600). Your API key stays in the settings file and is only ever sent to `api.guildwars2.com`.
+
+## How it works
+
+The interface is a plain web page in `web/` (`app.js` for timers and mastery, `tp.js` for the Trading Post). A thin native shell shows it in a window and adds what a web page can't do on its own: notifications, clipboard, opening links, saving files, and fetching from the GW2 Wiki (which blocks browser requests).
+
+- `macos/main.swift`: AppKit + WKWebView
+- `linux/gw2-companion.py`: GTK 3 + WebKitGTK
+
+Both shells expose the same bridge (`window.webkit.messageHandlers.gw2c`), so the page doesn't care which one it's in. `web/index.html` also opens in a normal browser for development. Settings then go to `localStorage`, and wiki requests need a proxy.
+
+CI (`.github/workflows/ci.yml`) checks the JavaScript, builds the macOS app, and starts the Linux app headless (`--selftest`). The self-test checks that the timers render, the native fetch works, and caches get saved.
+
+## Data sources
+
+- Event schedule and mastery locations: [Guild Wars 2 Wiki](https://wiki.guildwars2.com). A copy of the schedule ships in `data/wiki-events.json` for offline starts.
+- Account, waypoints and current prices: the official [GW2 API](https://wiki.guildwars2.com/wiki/API:Main).
+- Price history and sales volume: [DataWars2](https://datawars2.ie).
+
+Trading Post ideas are estimates from past prices, not financial advice.
+
+Guild Wars 2 is a trademark of ArenaNet, LLC. This is an unofficial fan project and isn't affiliated with or endorsed by ArenaNet or NCSoft.

@@ -1,0 +1,6 @@
+build/
+__pycache__/
+*.pyc
+.DS_Store
+# local test copy of the bundled schedule
+web/wiki-events.json

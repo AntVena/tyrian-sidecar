@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GW2 Companion</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <nav>
+    <button class="tab active" data-tab="timers">Timers</button>
+    <button class="tab" data-tab="mastery">Mastery</button>
+    <button class="tab" data-tab="tp">Trading Post</button>
+  </nav>
+  <div class="header-right">
+    <span id="clock" title="Server time (UTC)"></span>
+    <label class="pin" title="Keep this window above other windows"><input type="checkbox" id="ontop"> On top</label>
+  </div>
+</header>
+
+<main>
+  <!-- ============ TIMERS ============ -->
+  <section id="timers" class="panel active">
+    <div class="toolbar">
+      <input id="ev-search" type="search" placeholder="Filter events…">
+      <button id="ev-filter-btn" class="ghost">Maps ▾</button>
+      <label class="small"><input type="checkbox" id="ev-starred-only"> ★ only</label>
+    </div>
+    <div id="ev-filter" class="filter hidden"></div>
+    <div id="ev-types" class="legend" title="Click a type to show only it (click again to show all)"></div>
+    <div id="ev-legend" class="legend" title="Click an expansion to show only it (click again to show all)"></div>
+    <div class="alert-row small">
+      Alert for ★ events: <select id="alert-lead">
+        <option value="1">1 min before start</option><option value="3">3 min before start</option><option value="5">5 min before start</option>
+        <option value="10">10 min before start</option><option value="15">15 min before start</option>
+        <option value="g">at group-by time</option>
+      </select>
+      <button id="test-alert" class="link">test</button>
+    </div>
+    <h2>Happening now</h2>
+    <ul id="ev-now" class="events"></ul>
+    <h2>Up next <span class="muted small">(next 3 hours)</span></h2>
+    <ul id="ev-next" class="events"></ul>
+    <p class="muted small foot">Schedule: Guild Wars 2 Wiki event timer (<span id="ev-src"></span>). Click ⧉ to copy the waypoint, then paste it in game chat.</p>
+  </section>
+
+  <!-- ============ MASTERY ============ -->
+  <section id="mastery" class="panel">
+    <div id="key-box" class="card">
+      <p class="small">Paste a GW2 API key with the <b>account</b> and <b>progression</b> permissions
+        (add <b>tradingpost</b> too if you want the Trading Post tab to check your own orders).
+        Make one at <a href="#" data-open="https://account.arena.net/applications">account.arena.net/applications</a>.
+        It's stored only on this computer.</p>
+      <div class="row">
+        <input id="api-key" type="password" placeholder="XXXXXXXX-XXXX-…" autocomplete="off" spellcheck="false">
+        <button id="key-save">Load</button>
+      </div>
+      <p id="key-msg" class="small muted"></p>
+    </div>
+
+    <div id="m-content" class="hidden">
+      <div class="toolbar">
+        <span id="m-account" class="small muted"></span>
+        <button id="m-refresh" class="ghost" title="Check which points you have now">Refresh progress</button>
+        <button id="m-rebuild" class="ghost" title="Re-download the whole mastery list (new releases are picked up automatically)">Rebuild list</button>
+        <button id="key-change" class="ghost">Change key</button>
+      </div>
+      <div id="m-regions" class="regions"></div>
+      <div class="toolbar">
+        <input id="m-search" type="search" placeholder="Search missing points…">
+        <select id="m-kind">
+          <option value="all">All types</option>
+          <option value="insight">Map insights (explore)</option>
+          <option value="drm">Dragon Response Mission insights</option>
+          <option value="ach">Achievements only</option>
+        </select>
+      </div>
+      <div id="m-list"></div>
+    </div>
+    <p id="m-status" class="small muted"></p>
+  </section>
+  <!-- ============ TRADING POST ============ -->
+  <section id="tp" class="panel">
+    <p class="small muted tp-intro">📅 <b>Seasonal</b>: prices that rose in the same weeks of each of the last two years.
+      🔁 <b>Steady flips</b>: items whose buy/sell gap has paid after the 15% TP fees almost every week for six months.
+      <b>Order ~N</b> is roughly how many a top buy order fills before someone outbids it; <b>Sell ~N per listing</b> is how many sell before
+      someone undercuts you, so how often you'd have to relist. <b>Max</b> is the max buy price: the profit shown assumes you pay this or less. Both from the last 14 days, recent days counting more.</p>
+    <div class="toolbar">
+      <label class="small season-only">I can hold for
+        <select id="tp-hold">
+          <option value="4">1 month</option><option value="8">2 months</option>
+          <option value="13">3 months</option><option value="26">6 months</option>
+        </select></label>
+      <label class="small season-only" title="Only items whose price peaked within 3 weeks of the same date in both years"><input type="checkbox" id="tp-regular"> Regular peaks only</label>
+      <button id="tp-refresh" class="ghost" title="Fetch current prices (and any new weekly history)">Refresh prices</button>
+    </div>
+    <div class="toolbar">
+      <input id="tp-search" type="search" placeholder="Search items…">
+      <select id="tp-sort" title="How to rank the items">
+        <option value="plan">💰 My budget: most total profit</option><option value="real">Realistic: buy-now first, most gold per order</option><option value="gold">Most gold (profit × daily volume)</option><option value="roi">Best % return</option><option value="each">Most profit per item</option>
+      </select>
+    </div>
+    <div id="tp-kinds" class="legend"></div>
+    <div id="tp-fests" class="legend season-only"></div>
+    <div class="toolbar plan-only">
+      <label class="small">Budget <input id="tp-budget" type="number" min="1" step="10" style="width:80px"> gold</label>
+      <label class="small" title="Each time you check you can re-place a buy order at the top (and relist sells)">I check the TP
+        <select id="tp-checks"><option value="1">once a day</option><option value="2">twice a day</option><option value="4">~4× a day</option><option value="8">~8× a day</option></select></label>
+      <label class="small" title="How many different items you're willing to keep orders/listings going for">Juggle up to
+        <select id="tp-slots"><option value="5">5 items</option><option value="10">10 items</option><option value="20">20 items</option><option value="50">50 items</option></select></label>
+    </div>
+    <div id="tp-orders" class="small"></div>
+    <div id="tp-list"></div>
+    <p id="tp-status" class="small muted"></p>
+    <p class="muted small foot">Prices &amp; history: <a href="#" data-open="https://datawars2.ie">DataWars2</a> (weekly snapshots, 2 years).
+      These are past patterns, not promises: a new release or a change to drop rates can break them.
+      ⧉ copies the item name for the Trading Post search box.</p>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+<script src="tp.js"></script>
+</body>
+</html>

@@ -500,6 +500,7 @@
     list.splice(80);
     const asOf = new Date(D.ts);
     const focus = list.find((o) => o.id === S.tpFocus) || null;
+    shownIds = new Set(list.map((o) => o.id));
     $('#tp-list').innerHTML = planHead + `<p class="small muted">Showing ${list.length} of ${total} items · prices as of ${fmtWhen(D.ts)}${Date.now() - D.ts > 12 * 36e5 ? ' <b>(old — press Refresh prices)</b>' : ''}</p>` + (focus && focus.kind !== 'steady' ? `<p class="tp-legend">Charts:<i style="color:#f4f2ec"></i>this year<i style="color:var(--accent)"></i>last year<i style="color:#7f8aa3;border-top-style:dashed"></i>2 years ago · scaled to each year's price on today's date · <span class="when-buy">▮ buy</span> <span class="when-sell">▮ sell</span> windows</p>` : '') +
       (focus ? `<div class="focus"><div class="focus-h">📌 <b>Details</b> <span class="muted">— click any card to show it here</span> <button class="link" id="tp-unfocus">close</button></div>${rowHTML(focus, H)}</div>` : '')
       + (list.length ? `<div class="cards">${list.map((o) => cardHTML(o, focus)).join('')}</div>` : '<p class="empty">Nothing matches.</p>');
@@ -672,7 +673,7 @@
   }
   // per-idea advice: compare the live top bid with the price this idea was worked out at
   // buy price each current idea was worked out at (set by render) — "is re-bidding still worth it?"
-  let ideaLimit = {}, ideaSeason = {};
+  let ideaLimit = {}, ideaSeason = {}, shownIds = new Set();
   function advice(o) {
     if (!o.buyQty || o.bidOk) return null;
     const limit = ideaLimit[o.id];
@@ -700,6 +701,52 @@
     out.push(seasonBadge(sa));
     return out.filter(Boolean).join(' ');
   }
+  // ---- "Your Trading Post": one section per thing to do, one expandable card per item ----------
+  const openCards = new Set();                       // which cards are expanded, kept across repaints
+  function osec(key, title, sub, cards, collapsed) {
+    if (!cards.length) return '';
+    const head = `<span class="ot">${title}</span> <span class="on">${cards.length}</span>${sub ? ` <span class="muted">${sub}</span>` : ''}`;
+    const body = `<div class="ocards">${cards.join('')}</div>`;
+    return collapsed ? `<details class="osec ${key}" ${openCards.has('sec:' + key) ? 'open' : ''} data-okey="sec:${key}"><summary>${head}</summary>${body}</details>`
+      : `<section class="osec ${key}"><h4>${head}</h4>${body}</section>`;
+  }
+  function ocard(kind, id, name, act, rows, btns, warn) {
+    const key = kind + ':' + id;
+    const dl = rows.filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+    const links = [`<button class="link" data-copyname="${esc(name)}">⧉ Copy name</button>`,
+      shownIds.has(id) ? `<button class="link" data-tpfocus="${id}">Show the idea</button>` : '', ...(btns || [])].filter(Boolean).join(' ');
+    return `<details class="ocard ${kind}" data-okey="${key}" ${openCards.has(key) ? 'open' : ''}>
+      <summary><span class="nm">${esc(name)}</span><span class="oact">${act}</span>${warn ? `<span class="owarn">${warn}</span>` : ''}</summary>
+      <dl class="kv">${dl}</dl><div class="obtn">${links}</div></details>`;
+  }
+  const left = (n, what) => `${n.toLocaleString()} ${what}`;
+  const rebidCard = (o) => ocard('rebid', o.id, o.name, `Re-bid at <b>${coins(o.topBid + 1)}</b>`,
+    [['Your bid', coins(o.myBid)], ['Highest bid', coins(o.topBid)], ['Max buy price', coins(ideaLimit[o.id])], ['Left to buy', left(o.buyQty, 'items')]]);
+  const relistCard = (o) => ocard('relist', o.id, o.name, `Relist at <b>${coins(Math.max(1, o.lowAsk - 1))}</b>`,
+    [['Your price', coins(o.myAsk)], ['Cheapest now', coins(o.lowAsk)], ['Left to sell', left(o.sellQty, 'items')]]);
+  const leaveCard = (o) => ocard('leave', o.id, o.name, 'Leave it or cancel',
+    [['Your bid', coins(o.myBid)], ['Highest bid', coins(o.topBid)], ['Max buy price', coins(ideaLimit[o.id])], ['Left to buy', left(o.buyQty, 'items')],
+     ['Why', 'Buying above the max price leaves too little profit. Cancel to get your coin back, or leave the bid in case prices drop.']]);
+  const otherCard = (o) => ocard('other', o.id, o.name, `Highest bid <b>${coins(o.topBid)}</b>`,
+    [['Your bid', coins(o.myBid)], ['Highest bid', coins(o.topBid)], ['Left to buy', left(o.buyQty, 'items')]]);
+  const fineBidCard = (o) => ocard('fine', o.id, o.name, 'Your bid is highest',
+    [['Your bid', coins(o.myBid)], ['Left to buy', left(o.buyQty, 'items')]]);
+  const fineAskCard = (o) => ocard('fine', 'a' + o.id, o.name, 'Your listing is cheapest',
+    [['Your price', coins(o.myAsk)], ['Left to sell', left(o.sellQty, 'items')]]);
+  const sellBtn = (a) => `<button class="link" data-tpsell="${a.o.id}">Open in Sell what I own</button>`;
+  const seasonRows = (a) => {
+    const tag = { low: '<span class="tag bad">too low</span>', high: '<span class="tag bad">above peak</span>', ok: '<span class="tag ok">in window</span>' };
+    return [['Listed', a.groups.map((g) => `${g.q.toLocaleString()} at ${coins(g.p)} ${tag[g.tag]}`).join('<br>')],
+      ['Price window', `<b>${coins(a.lo)}</b> safe – ${coins(a.hi)} peak`],
+      ['Sells', a.sellNow ? 'now' : '~' + esc(a.sureWhen.replace(/^~/, ''))]];
+  };
+  const listCard = (a) => {
+    const relist = a.lowQty + a.highQty;
+    return ocard('list', 's' + a.o.id, a.o.name, `List <b>${a.need.toLocaleString()}</b> at <b>${coins(a.listAt)}</b>`,
+      [['To list', [a.have ? `${countTxt(a.have)} from bags and storage` : '', relist ? `${relist.toLocaleString()} to cancel and relist` : ''].filter(Boolean).join(' + ')], ...seasonRows(a)],
+      [sellBtn(a)], relist ? `⚠ ${relist.toLocaleString()} ${a.lowQty ? 'listed too low' : 'listed above the peak'}` : '');
+  };
+  const waitCard = (a) => ocard('fine', 's' + a.o.id, a.o.name, 'Listed in the price window', seasonRows(a), [sellBtn(a)]);
   function paintOrders() {
     const box = $('#tp-orders');
     document.querySelectorAll('#tp-list .ob').forEach((el) => { el.innerHTML = ''; });
@@ -707,7 +754,6 @@
     renderSell();
     if (!MY) return;
     const list = Object.values(MY.by);
-    const nm = (o, extra) => `<span class="copyable" data-copyname="${esc(o.name)}" title="Click to copy the name">${esc(o.name)}</span>${extra ? ` <span class="muted">${extra}</span>` : ''}`;
     const buys = list.filter((o) => o.buyQty), sells = list.filter((o) => o.sellQty);
     const top = buys.filter((o) => o.bidOk), rebid = buys.filter((o) => advice(o) === 'rebid');
     const leave = buys.filter((o) => advice(o) === 'leave'), other = buys.filter((o) => advice(o) === 'other');
@@ -715,25 +761,25 @@
     const sAdv = seasonIds.map(seasonAdvice).filter(isSeasonal);
     const seasonalListed = new Set(sAdv.filter((a) => a.listed && !a.sellNow).map((a) => a.o.id));
     const under = sells.filter((o) => !o.askOk && !seasonalListed.has(o.id));   // seasonal listings wait for the season
-    const toList = sAdv.filter((a) => a.need), fix = sAdv.filter((a) => a.lowQty || a.highQty), waiting = sAdv.filter((a) => a.okQty);
+    const toList = sAdv.filter((a) => a.need), waiting = sAdv.filter((a) => a.okQty);
     const plainSells = sells.filter((o) => !seasonalListed.has(o.id));
-    const row = (label, html) => html ? `<div class="k">${label}</div><div>${html}</div>` : '';
-    const items = (arr, fmt) => arr.map(fmt).join(' · ');
-    const sellLink = '<button class="link" data-tpview="sell">open Sell what I own</button>';
+    const waitOnly = waiting.filter((a) => !a.need);
+    const cheapest = plainSells.filter((o) => o.askOk);
     box.innerHTML = `<div class="ordsum"><div class="oh"><b>Your Trading Post</b> <span class="muted">checked ${fmtWhen(MY.ts)} · GW2 refreshes this every ~5 min</span>
       <button class="link" id="tp-orders-refresh" title="Check again">↻</button></div>
-      <div class="kvs">
-      ${row('Bids', buys.length ? `<span class="pill ok">✓ ${top.length} highest</span> <span class="pill ${buys.length - top.length ? 'bad' : 'ok'}">✗ ${buys.length - top.length} outbid</span>` : '<span class="muted">none</span>')}
-      ${row('Listings', (plainSells.length ? `<span class="pill ok">✓ ${plainSells.length - under.length} cheapest</span> <span class="pill ${under.length ? 'bad' : 'ok'}">✗ ${under.length} undercut</span> ` : '')
-        + (waiting.length ? `<span class="pill hold">⏳ ${waiting.length} waiting for the season</span> ` : '')
-        + (fix.length ? `<span class="pill bad">⚠ ${fix.length} priced wrong for the season</span>` : '') || '<span class="muted">none</span>')}
-      ${row('👉 Re-bid', items(rebid, (o) => nm(o, `at ${coinsTxt(o.topBid + 1)}`)))}
-      ${row('🏷️ Relist', items(under, (o) => nm(o, `cheapest ${coinsTxt(o.lowAsk)}`)))}
-      ${row('🏷️ To list', toList.length ? `${toList.length} seasonal item${toList.length > 1 ? 's' : ''} · ${sellLink}` : '')}
-      ${row('⚠ Fix', items(fix, (a) => nm(a.o, a.lowQty ? `${a.lowQty} too low` : `${a.highQty} above the peak`)))}
-      ${row('🛑 Leave', items(leave, (o) => nm(o, `highest bid ${coinsTxt(o.topBid)} is over your max ${coinsTxt(ideaLimit[o.id])}`)))}
-      ${row('✗ Outbid', items(other, (o) => nm(o, `highest bid ${coinsTxt(o.topBid)} · not in today's ideas`)))}
-      </div></div>`;
+      <div class="ostat">${[
+        buys.length ? `<span class="pill ${top.length === buys.length ? 'ok' : 'bad'}">${top.length} of ${buys.length} bids highest</span>` : '',
+        plainSells.length ? `<span class="pill ${under.length ? 'bad' : 'ok'}">${cheapest.length} of ${plainSells.length} listings cheapest</span>` : '',
+        waitOnly.length ? `<span class="pill hold">⏳ ${waitOnly.length} waiting for the season</span>` : '',
+        !buys.length && !sells.length && !toList.length ? '<span class="muted">No open bids or listings.</span>' : ''].filter(Boolean).join(' ')}</div>
+      ${osec('rebid', '👉 Re-bid', 'Outbid, but still under the max buy price', rebid.map(rebidCard))}
+      ${osec('relist', '🏷️ Relist', 'Someone listed cheaper than you', under.map(relistCard))}
+      ${osec('list', '🏷️ List seasonal items', 'At a price that held for weeks in past seasons', toList.sort((x, y) => (y.lowQty + y.highQty) - (x.lowQty + x.highQty)).map(listCard))}
+      ${osec('leave', '🛑 Don\'t re-bid', 'Outbid, and the highest bid is over the max buy price', leave.map(leaveCard))}
+      ${osec('other', '✗ Outbid', 'Not in today\'s ideas, so there\'s no max buy price to check', other.map(otherCard))}
+      ${rebid.length + under.length + toList.length + leave.length + other.length ? '' : '<p class="oclear">✓ Nothing needs doing.</p>'}
+      ${osec('fine', '✓ Nothing to do', '', top.map(fineBidCard).concat(cheapest.map(fineAskCard), waitOnly.map(waitCard)), true)}
+      </div>`;
     for (const a of sAdv) if (!MY.by[a.o.id]) {           // owned but no open orders: badges still go on the card
       document.querySelectorAll(`#tp-list .ob[data-ob="${a.o.id}"]`).forEach((el) => { el.innerHTML = seasonBadge(a); });
       document.querySelectorAll(`#tp-list .myord[data-my="${a.o.id}"]`).forEach((el) => { el.innerHTML = seasonLines(a).map((l) => `<div>${l}</div>`).join(''); });
@@ -807,7 +853,7 @@
       return `≈ <b>${coins(got)}</b> after fees${a.gain > 0 ? ` · <span class="pg">+${coins(a.gain)}</span> vs selling today` : ''} · listing fee ${coins(fee)} now`;
     })() : '';
     const kv = (k, v) => v ? `<dt>${k}</dt><dd>${v}</dd>` : '';
-    return `<div class="sellrow ${a.need ? '' : 'done'}"><div class="head"><span>${nm}</span>${fest}</div>
+    return `<div class="sellrow ${a.need ? '' : 'done'}" data-sell="${a.o.id}"><div class="head"><span>${nm}</span>${fest}</div>
       <div class="do">${act}</div>
       <dl class="kv">
         ${kv('To list', toList || '<span class="muted">none</span>')}
@@ -830,6 +876,17 @@
   });
   setView(S.tpView);
   document.addEventListener('click', (e) => { if (e.target.id === 'tp-orders-refresh') loadMyOrders(); });
+  // remember which summary cards are open; jump from a card to its idea or its Sell row
+  document.addEventListener('toggle', (e) => {
+    const d = e.target; if (!d.dataset || !d.dataset.okey) return;
+    if (d.open) openCards.add(d.dataset.okey); else openCards.delete(d.dataset.okey);
+  }, true);
+  const flash = (el) => { if (!el) return; el.scrollIntoView({ block: 'start', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); };
+  document.addEventListener('click', (e) => {
+    const f = e.target.closest('[data-tpfocus]'), sl = e.target.closest('[data-tpsell]');
+    if (f) { setView('ideas'); S.tpFocus = +f.dataset.tpfocus; store.save(); render(); flash(document.querySelector('#tp-list .focus')); }
+    else if (sl) { setView('sell'); store.save(); flash(document.querySelector(`#tp-sell [data-sell="${sl.dataset.tpsell}"]`)); }
+  });
   document.addEventListener('click', (e) => {
     if (e.target.id === 'tp-unfocus') { S.tpFocus = null; store.save(); renderKeep(); return; }
     const c = e.target.closest('#tp-list .tcard[data-focus]');

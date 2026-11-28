@@ -233,3 +233,18 @@ ul.events li.empty { display: block; }
 .sellrow .do { font-size: 13px; margin: 3px 0; }
 .sellrow .sub { font-size: 11.5px; }
 .sellrow.done { opacity: .75; }
+/* Trading Post: order summary as label / value rows */
+.ordsum .oh { margin-bottom: 4px; }
+.ordsum .kvs { display: grid; grid-template-columns: max-content 1fr; gap: 3px 10px; align-items: baseline; }
+.ordsum .kvs .k { color: var(--muted); white-space: nowrap; }
+/* Sell what I own */
+.sellhead { display: grid; gap: 4px; margin-bottom: 10px; }
+.sellh { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 12px 0 6px; }
+.sellrow .head .nm { font-weight: 600; font-size: 13.5px; }
+.sellrow .do { font-size: 13.5px; margin: 4px 0 6px; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; font-size: 12px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }
+.tag { font-size: 10px; font-weight: 600; padding: 0 5px; border-radius: 8px; }
+.tag.ok { background: color-mix(in srgb, var(--good) 22%, var(--panel)); color: #a8e3ab; }
+.tag.bad { background: color-mix(in srgb, #e07a5f 25%, var(--panel)); color: #ffb3a0; }

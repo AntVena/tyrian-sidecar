@@ -129,7 +129,7 @@
     for (const [id, [name, buy, sell, sold7, bsold7]] of Object.entries(D.items)) {
       if (!keepAll && (buy < 30 || sold7 < 140 || sell / buy > 1.5)) continue;   // liquid, normal spread
       const ser = D.mid[id]; if (!ser) continue;
-      const rs = [], peaks = [], when = [], buyW = [], buyR = [], sellW = [];
+      const rs = [], peaks = [], when = [], buyW = [], buyR = [], sellW = [], sureR = [], sureLv = [], sureW = [];
       let ok = true;
       for (const base of [52, 104]) {                                // k weeks back -> index k-1
         const at = (k) => ser[k - 1] || 0;
@@ -141,6 +141,10 @@
         const pk = sorted.length > 1 ? sorted[1] : sorted[0];        // 2nd-highest week: ignore one-off spikes
         const top = win.reduce((a, b) => (b[1] > a[1] ? b : a));
         rs.push(pk / s0); peaks.push(pk); when.push(D.dates[top[0] - 1]);
+        // "safe" price: the level the season held for 4+ weeks (4th-highest week), and when it did
+        const sus = sorted[Math.min(3, sorted.length - 1)];
+        const held = win.filter((w) => w[1] >= sus).map((w) => base - w[0]);
+        sureR.push(sus / s0); sureLv.push(sus); sureW.push([Math.min(...held), Math.max(...held)]);
         // weeks from "now" (same calendar week that year): sell = highest week, buy = cheapest week before it
         const wp = base - top[0];
         let wb = 0, lowest = Infinity;
@@ -150,6 +154,10 @@
       if (!ok) continue;
       const r = Math.min(...rs), midNow = (buy + sell) / 2;
       const exp = Math.min(midNow * r, ((peaks[0] + peaks[1]) / 2) * 1.15);
+      // a price that sold in BOTH past seasons for weeks: the one to list at for a definite sale
+      const sure = Math.min(exp, midNow * Math.min(...sureR), ((sureLv[0] + sureLv[1]) / 2) * 1.15);
+      const a0 = Math.max(sureW[0][0], sureW[1][0]), a1 = Math.min(sureW[0][1], sureW[1][1]);
+      const sureWin = a0 <= a1 ? [a0, a1] : [Math.min(sureW[0][0], sureW[1][0]), Math.max(sureW[0][1], sureW[1][1])];
       // Wait to buy only if BOTH years got cheaper first (by 3%+); assume the smaller dip.
       const dip = Math.max(...buyR), wait = dip <= 0.97 && Math.min(...buyW) > 0;
       const buyAt = wait ? Math.round(buy * dip) : buy;
@@ -164,7 +172,7 @@
       const gapDays = Math.abs(p1 - p2) / DAY;
       const md = (d) => d.toISOString().slice(5, 10);
       const fest = festivalOf(md(p1)) || festivalOf(md(p2));
-      out.push({ kind: 'season', id: +id, name, buy, sell, sold7, bsold7, exp: Math.round(exp), profit: Math.round(profit), roi, rs, buyAt, buyWin, sellWin, roiNow, dip,
+      out.push({ kind: 'season', id: +id, name, buy, sell, sold7, bsold7, exp: Math.round(exp), sure: Math.round(sure), sureWin, profit: Math.round(profit), roi, rs, buyAt, buyWin, sellWin, roiNow, dip,
         p1, p2, regular: gapDays <= 21, fest, ser });
     }
     return out.sort((a, b) => b.roi - a.roi);
@@ -601,20 +609,28 @@
     for (const [id, n] of Object.entries(histCache.net)) addN(+id, Math.max(0, n - ((by[id] && by[id].sellQty) || 0)));
     return { held, heldExact: false };
   }
-  // Seasonal advice for an item you own or list: outside the sell window, hold; inside, list at the target.
+  // Seasonal advice for an item you own or list. The aim is a definite sale at a good profit, so
+  // the price to list at is the "safe" price: one the season held for 3+ weeks in both past years.
+  // The window runs from that up to the usual peak.
   function seasonAdvice(id) {
     if (!MY) return null;
     const o = ideaSeason[id] || ownedSeason()[id]; if (!o) return null;
     const mine = MY.by[id] || {}, have = MY.held[id] || 0;
     if (!have && !mine.sellQty) return null;
-    const open = o.sellWin[0] <= 0, exp = o.exp, lowAsk = mine.lowAsk || o.sell;
-    const listAt = open && lowAsk > exp ? lowAsk - 1 : exp;           // cheapest is already above target: just undercut it
-    const early = !open && mine.sellQty && mine.myAsk < exp * 0.9;     // listed well under the seasonal price
-    const waiting = !open && mine.sellQty && !early;                   // listed at the seasonal price ahead of the spike
-    const rises = listAt > lowAsk * 1.05;                              // the season is worth waiting (or listing high) for
-    return { o, have, open, exp, listAt, lowAsk, early, waiting, rises, mine, when: weekRange(o.sellWin), from: weekRange([o.sellWin[0], o.sellWin[0]]) };
+    const lowAsk = mine.lowAsk || o.sell, lo = o.sure, hi = Math.max(o.sure, o.exp);
+    const sellNow = lowAsk > lo;                                       // the market already pays the safe price
+    const listAt = sellNow ? lowAsk - 1 : cleanPrice(lo);
+    // a listing is fine anywhere near the window: only clearly-too-cheap or over-the-peak ones need a change
+    const groups = Object.entries(mine.asks || {}).map(([p, q]) => ({ p: +p, q, tag: +p < lo * 0.9 ? 'low' : +p > hi * 1.1 ? 'high' : 'ok' }))
+      .sort((x, y) => x.p - y.p);
+    const qty = (t) => groups.filter((g) => g.tag === t).reduce((n, g) => n + g.q, 0);
+    return { o, have, mine, lowAsk, lo, hi, sellNow, listAt, groups, lowQty: qty('low'), highQty: qty('high'), okQty: qty('ok'),
+      listed: mine.sellQty || 0, rises: lo > lowAsk * 1.05, need: have + qty('low') + qty('high'), sureWhen: weekRange(o.sureWin), peakWhen: weekRange(o.sellWin) };
   }
-  const haveTxt = (n) => `${n.toLocaleString()}${MY.heldExact ? '' : ' (estimate from your last 90 days of trades)'}`;
+  // round down to a price that's easy to type: 10c steps under 1g, 1s steps above
+  const cleanPrice = (c) => (c >= 10000 ? Math.floor(c / 100) * 100 : c >= 100 ? Math.floor(c / 10) * 10 : Math.max(1, Math.floor(c)));
+  const isSeasonal = (a) => a && (a.rises || a.listed);
+  const countTxt = (n) => `${n.toLocaleString()}${MY.heldExact ? '' : ' (estimated from your last 90 days of trades)'}`;
   async function loadMyOrders() {
     const box = $('#tp-orders');
     if (!S.apiKey) { box.innerHTML = '<span class="muted">To see whether your own bids are still on top, add an API key with the <b>tradingpost</b> permission (Mastery tab → key).</span>'; return; }
@@ -638,7 +654,7 @@
       const by = {};
       const add = (t, side) => { const o = (by[t.item_id] = by[t.item_id] || { id: t.item_id, buyQty: 0, sellQty: 0 });
         if (side === 'b') { o.buyQty += t.quantity; o.myBid = Math.max(o.myBid || 0, t.price); }
-        else { o.sellQty += t.quantity; o.myAsk = Math.min(o.myAsk || Infinity, t.price); } };
+        else { o.sellQty += t.quantity; o.myAsk = Math.min(o.myAsk || Infinity, t.price); (o.asks = o.asks || {})[t.price] = (o.asks[t.price] || 0) + t.quantity; } };
       buys.forEach((t) => add(t, 'b')); sells.forEach((t) => add(t, 's'));
       for (const o of Object.values(by)) {
         const l = live[o.id] || {};
@@ -664,13 +680,13 @@
     return o.topBid + 1 <= limit ? 'rebid' : 'leave';
   }
   function seasonBadge(a) {
-    if (!a) return '';
-    if (a.early) return `<span class="pill bad" title="Listed at ${esc(coinsTxt(a.mine.myAsk))}; the seasonal price is ~${esc(coinsTxt(a.exp))} from ${esc(a.from)}">⚠ Listed before the sell window</span>`;
-    if (a.waiting) return `<span class="pill hold" title="Your listing at ${esc(coinsTxt(a.mine.myAsk))} is at the seasonal price; it sells when the price rises to it">⏳ Listed at the seasonal price · sells ${esc(a.from)}</span>`;
-    if (!a.have) return '';
-    return a.open
-      ? `<span class="pill act" title="The sell window is now">🏷️ Sell now · list at ~${coinsTxt(a.listAt)}</span>`
-      : `<span class="pill hold" title="Seasonal item: its price usually peaks ${esc(a.when)}">📦 You have ${a.have.toLocaleString()} · hold until ${esc(a.from)}</span>`;
+    if (!isSeasonal(a)) return '';
+    const out = [];
+    if (a.lowQty) out.push(`<span class="pill bad" title="Under the safe seasonal price of ${esc(coinsTxt(a.lo))}">⚠ ${a.lowQty.toLocaleString()} listed too low</span>`);
+    if (a.highQty) out.push(`<span class="pill bad" title="Above the usual peak of ${esc(coinsTxt(a.hi))}, so it may not sell">⚠ ${a.highQty.toLocaleString()} listed above the peak</span>`);
+    if (a.need) out.push(`<span class="pill ${a.sellNow ? 'act' : 'hold'}" title="Price window ${esc(coinsTxt(a.lo))}–${esc(coinsTxt(a.hi))}">🏷️ List ${a.need.toLocaleString()} at ${coinsTxt(a.listAt)}</span>`);
+    if (!out.length && a.okQty) out.push(`<span class="pill ok">✓ Listed in the price window</span>`);
+    return out.join(' ');
   }
   function badgeHTML(o) {
     const out = [];
@@ -678,7 +694,7 @@
       ? `<span class="pill ok" title="Your buy order at ${esc(coinsTxt(o.myBid))} is the highest bid">✓ Your bid is highest</span>`
       : `<span class="pill bad" title="Yours ${esc(coinsTxt(o.myBid))} · highest bid now ${esc(coinsTxt(o.topBid))}">✗ Outbid by ${coinsTxt(o.topBid - o.myBid)}</span>`);
     const sa = seasonAdvice(o.id);
-    if (o.sellQty && !(sa && (sa.early || sa.waiting))) out.push(o.askOk
+    if (o.sellQty && !(isSeasonal(sa) && !sa.sellNow)) out.push(o.askOk
       ? `<span class="pill ok" title="Your listing at ${esc(coinsTxt(o.myAsk))} is the cheapest">✓ Your listing is cheapest</span>`
       : `<span class="pill bad" title="Yours ${esc(coinsTxt(o.myAsk))} · cheapest now ${esc(coinsTxt(o.lowAsk))}">✗ Undercut by ${coinsTxt(o.myAsk - o.lowAsk)}</span>`);
     out.push(seasonBadge(sa));
@@ -695,24 +711,29 @@
     const buys = list.filter((o) => o.buyQty), sells = list.filter((o) => o.sellQty);
     const top = buys.filter((o) => o.bidOk), rebid = buys.filter((o) => advice(o) === 'rebid');
     const leave = buys.filter((o) => advice(o) === 'leave'), other = buys.filter((o) => advice(o) === 'other');
-    const seasonIds = [...new Set(Object.keys(MY.held).concat(Object.keys(MY.by)))].map(Number).filter((id) => ideaSeason[id]);
-    const sAdv = seasonIds.map(seasonAdvice).filter((a) => a && (a.rises || a.mine.sellQty));
-    const holdS = sAdv.filter((a) => a.have && !a.open), sellS = sAdv.filter((a) => a.have && a.open), earlyS = sAdv.filter((a) => a.early);
-    const earlyIds = new Set(sAdv.filter((a) => a.early || a.waiting).map((a) => a.o.id));
-    const under = sells.filter((o) => !o.askOk && !earlyIds.has(o.id));     // don't push a race to the bottom before the season
-    const line = (label, cls, items, fmt) => items.length ? `<div class="osl ${cls}">${label} ${items.map(fmt).join(', ')}</div>` : '';
-    box.innerHTML = `<div class="ordsum"><b>Your TP orders</b> <span class="muted">(checked ${fmtWhen(MY.ts)}; GW2 updates this list every ~5 min)</span>
-      <button class="link" id="tp-orders-refresh" title="Check again">↻</button>
-      ${!list.length ? '<div class="muted">You have no open buy orders or listings.</div>' : ''}
-      ${buys.length ? `<div>Your bids: <span class="pill ok">✓ ${top.length} highest</span> <span class="pill ${buys.length - top.length ? 'bad' : 'ok'}">✗ ${buys.length - top.length} outbid</span>
-        ${sells.length ? ` · Your listings: <span class="pill ok">✓ ${sells.length - under.length} cheapest</span> <span class="pill ${under.length ? 'bad' : 'ok'}">✗ ${under.length} undercut</span>` : ''}</div>` : ''}
-      ${line('👉 <b>Re-bid</b>:', 'act', rebid, (o) => nm(o, `at ${coinsTxt(o.topBid + 1)}`))}
-      ${line('🛑 <b>Don\'t re-bid</b> (highest bid is over your max buy price):', '', leave, (o) => nm(o, `highest bid ${coinsTxt(o.topBid)}, max ${coinsTxt(ideaLimit[o.id])}`))}
-      ${line('✗ Outbid (not in this list, so no max buy price):', 'muted', other, (o) => nm(o, `highest bid ${coinsTxt(o.topBid)}`))}
-      ${line('🏷️ <b>Relist</b> (undercut):', '', under, (o) => nm(o, `cheapest listing ${coinsTxt(o.lowAsk)}`))}
-      ${line('🏷️ <b>Sell now</b> (seasonal, sell window open):', 'act', sellS, (a) => nm(a.o, `list at ~${coinsTxt(a.listAt)}`))}
-      ${line('⚠ <b>Listed before the sell window</b> (seasonal):', '', earlyS, (a) => nm(a.o, `listed ${coinsTxt(a.mine.myAsk)}, worth ~${coinsTxt(a.exp)} from ${esc(a.from)}`))}
-      ${line('📦 <b>Hold</b> (seasonal, don\'t sell yet):', 'muted', holdS, (a) => nm(a.o, `until ${esc(a.from)}`))}</div>`;
+    const seasonIds = [...new Set(Object.keys(MY.held).concat(Object.keys(MY.by)))].map(Number);
+    const sAdv = seasonIds.map(seasonAdvice).filter(isSeasonal);
+    const seasonalListed = new Set(sAdv.filter((a) => a.listed && !a.sellNow).map((a) => a.o.id));
+    const under = sells.filter((o) => !o.askOk && !seasonalListed.has(o.id));   // seasonal listings wait for the season
+    const toList = sAdv.filter((a) => a.need), fix = sAdv.filter((a) => a.lowQty || a.highQty), waiting = sAdv.filter((a) => a.okQty);
+    const plainSells = sells.filter((o) => !seasonalListed.has(o.id));
+    const row = (label, html) => html ? `<div class="k">${label}</div><div>${html}</div>` : '';
+    const items = (arr, fmt) => arr.map(fmt).join(' · ');
+    const sellLink = '<button class="link" data-tpview="sell">open Sell what I own</button>';
+    box.innerHTML = `<div class="ordsum"><div class="oh"><b>Your Trading Post</b> <span class="muted">checked ${fmtWhen(MY.ts)} · GW2 refreshes this every ~5 min</span>
+      <button class="link" id="tp-orders-refresh" title="Check again">↻</button></div>
+      <div class="kvs">
+      ${row('Bids', buys.length ? `<span class="pill ok">✓ ${top.length} highest</span> <span class="pill ${buys.length - top.length ? 'bad' : 'ok'}">✗ ${buys.length - top.length} outbid</span>` : '<span class="muted">none</span>')}
+      ${row('Listings', (plainSells.length ? `<span class="pill ok">✓ ${plainSells.length - under.length} cheapest</span> <span class="pill ${under.length ? 'bad' : 'ok'}">✗ ${under.length} undercut</span> ` : '')
+        + (waiting.length ? `<span class="pill hold">⏳ ${waiting.length} waiting for the season</span> ` : '')
+        + (fix.length ? `<span class="pill bad">⚠ ${fix.length} priced wrong for the season</span>` : '') || '<span class="muted">none</span>')}
+      ${row('👉 Re-bid', items(rebid, (o) => nm(o, `at ${coinsTxt(o.topBid + 1)}`)))}
+      ${row('🏷️ Relist', items(under, (o) => nm(o, `cheapest ${coinsTxt(o.lowAsk)}`)))}
+      ${row('🏷️ To list', toList.length ? `${toList.length} seasonal item${toList.length > 1 ? 's' : ''} · ${sellLink}` : '')}
+      ${row('⚠ Fix', items(fix, (a) => nm(a.o, a.lowQty ? `${a.lowQty} too low` : `${a.highQty} above the peak`)))}
+      ${row('🛑 Leave', items(leave, (o) => nm(o, `highest bid ${coinsTxt(o.topBid)} is over your max ${coinsTxt(ideaLimit[o.id])}`)))}
+      ${row('✗ Outbid', items(other, (o) => nm(o, `highest bid ${coinsTxt(o.topBid)} · not in today's ideas`)))}
+      </div></div>`;
     for (const a of sAdv) if (!MY.by[a.o.id]) {           // owned but no open orders: badges still go on the card
       document.querySelectorAll(`#tp-list .ob[data-ob="${a.o.id}"]`).forEach((el) => { el.innerHTML = seasonBadge(a); });
       document.querySelectorAll(`#tp-list .myord[data-my="${a.o.id}"]`).forEach((el) => { el.innerHTML = seasonLines(a).map((l) => `<div>${l}</div>`).join(''); });
@@ -729,7 +750,7 @@
           else lines.push(`✗ <b>Outbid.</b> Your bid: ${coins(o.myBid)} · Highest bid: ${coins(o.topBid)} · ${left}.`);
         }
         const sa = seasonAdvice(o.id);
-        if (o.sellQty && !(sa && (sa.early || sa.waiting))) lines.push(o.askOk ? `✓ <b>Your listing is cheapest.</b> Your price: ${coins(o.myAsk)} · ${o.sellQty.toLocaleString()} left to sell. Nothing to do.`
+        if (o.sellQty && !(isSeasonal(sa) && !sa.sellNow)) lines.push(o.askOk ? `✓ <b>Your listing is cheapest.</b> Your price: ${coins(o.myAsk)} · ${o.sellQty.toLocaleString()} left to sell. Nothing to do.`
           : `🏷️ <b>Undercut — relist.</b> Your price: ${coins(o.myAsk)} · Cheapest listing: ${coins(o.lowAsk)} · ${o.sellQty.toLocaleString()} left to sell.`);
         if (sa) lines.push(...seasonLines(sa));
         el.innerHTML = lines.map((l) => `<div>${l}</div>`).join('');
@@ -737,51 +758,65 @@
     }
   }
   function seasonLines(a) {
+    if (!isSeasonal(a)) return [];
     const out = [];
-    if (a.early) out.push(`⚠ <b>Listed before the sell window.</b> Your price: ${coins(a.mine.myAsk)} · Seasonal price: ~${coins(a.exp)} from ${esc(a.from)} · ${a.mine.sellQty.toLocaleString()} listed. Cancelling and relisting then would make ≈ ${coins(Math.round(TAX * (a.exp - a.mine.myAsk)))} more each.`);
-    if (a.have && a.open) out.push(`🏷️ <b>Sell window is now — list at ~${coins(a.listAt)}.</b> You have ${haveTxt(a.have)} · Cheapest listing: ${coins(a.lowAsk)}${a.listAt === a.exp ? '' : ' (already above the seasonal price, so list just under it)'}.`);
-    if (a.waiting) out.push(`⏳ <b>Listed at the seasonal price — nothing to do.</b> Your price: ${coins(a.mine.myAsk)} · ${a.mine.sellQty.toLocaleString()} listed · Usually sells ${esc(a.when)} when the price rises to it.`);
-    if (a.have && !a.open) out.push(`📦 <b>Hold — don't sell yet.</b> You have ${haveTxt(a.have)} · Sell window: ${esc(a.when)} · List at ~${coins(a.exp)} then · Cheapest listing now: ${coins(a.lowAsk)}.`);
+    if (a.lowQty) out.push(`⚠ <b>${a.lowQty.toLocaleString()} listed under the safe price.</b> Cancel them; they're counted in the list total below.`);
+    if (a.highQty) out.push(`⚠ <b>${a.highQty.toLocaleString()} listed above the usual peak</b> and may not sell. Cancel them; they're counted in the list total below.`);
+    if (a.need) out.push(`🏷️ <b>List ${a.need.toLocaleString()} at ${coins(a.listAt)}.</b> Price window ${coins(a.lo)}–${coins(a.hi)} · ${a.sellNow ? 'sells now' : `sells ~${esc(a.sureWhen.replace(/^~/, ''))}`}.`);
+    if (!out.length && a.okQty) out.push(`✓ <b>Listed in the price window — nothing to do.</b> Sells ~${esc(a.sureWhen.replace(/^~/, ''))}.`);
     return out;
   }
-  // ---- "Sell what I own": list seasonal items now at the price they usually reach -----------
+  // ---- "Sell what I own": list seasonal items now, at a price that sold for weeks in past seasons --
   function renderSell() {
     const box = $('#tp-sell');
     if (!$('#tp').classList.contains('sell-view')) return;
     if (!D) { box.innerHTML = '<p class="muted small">Loading prices…</p>'; return; }
-    if (!S.apiKey) { box.innerHTML = '<p class="empty">Add an API key with the <b>tradingpost</b> permission (Mastery tab → key) to see what you own.</p>'; return; }
+    if (!S.apiKey) { box.innerHTML = '<p class="empty">Add an API key with the <b>tradingpost</b> and <b>inventories</b> permissions (Mastery tab → key) to see what you own.</p>'; return; }
     if (!MY) { box.innerHTML = myBusy ? '<p class="muted small">Checking what you own…</p>' : '<p class="empty">Couldn\'t read what you own (see the message above).</p>'; return; }
-    const own = ownedSeason();
-    const ids = [...new Set(Object.keys(MY.held).concat(Object.keys(MY.by).filter((id) => MY.by[id].sellQty)))].map(Number).filter((id) => own[id] || ideaSeason[id]);
-    const rows = ids.map(seasonAdvice).filter((a) => a && (a.rises || a.mine.sellQty))
-      .map((a) => Object.assign(a, { gain: Math.round(TAX * (a.listAt - Math.max(1, a.lowAsk - 1)) * a.have) }))
-      .sort((x, y) => (x.waiting - y.waiting) || (y.gain - x.gain));
+    const ids = [...new Set(Object.keys(MY.held).concat(Object.keys(MY.by).filter((id) => MY.by[id].sellQty)))].map(Number);
+    const rows = ids.map(seasonAdvice).filter(isSeasonal).map((a) => Object.assign(a, {
+      gain: Math.round(TAX * (a.listAt - Math.max(1, a.lowAsk - 1)) * a.have),
+    }));
+    const todo = rows.filter((a) => a.need).sort((x, y) => y.gain - x.gain), done = rows.filter((a) => !a.need);
     const hold = { 4: '1 month', 8: '2 months', 13: '3 months', 26: '6 months' }[S.tpHold] || `${S.tpHold} weeks`;
-    const head = `<p class="small muted">Seasonal items you own whose price usually rises within ${hold} (the "I can hold for" setting).
-      Instead of keeping them in your inventory, you can <b>list them now at the price they usually reach</b>: they sell when the season pushes buyers up to it.
-      ${MY.heldExact ? '' : 'Counts are estimated from your last 90 days of trades; add <b>inventories</b> (and <b>characters</b>) to your key for exact counts.'}</p>`;
+    const total = todo.reduce((t, a) => t + Math.max(0, a.gain), 0);
+    const head = `<div class="sellhead small">
+      <div><b>Seasonal items you own</b>, with a price to list them at now instead of holding them.</div>
+      <div class="muted">List price = the <b>safe price</b>: what the item sold at for 4+ weeks in both of the last two seasons, so it should sell.
+        The <b>price window</b> runs up to the usual peak. Covers rises within ${hold} (the "I can hold for" setting).</div>
+      ${MY.heldExact ? '' : '<div class="muted">Counts are estimated from your last 90 days of trades. Add <b>inventories</b> (and <b>characters</b>) to your key for exact counts.</div>'}
+      ${total > 0 ? `<div>Listing everything below instead of selling today: ≈ <b class="pg">+${coins(total)}</b> after fees.</div>` : ''}</div>`;
     if (!rows.length) { box.innerHTML = head + '<p class="empty">Nothing you own has a seasonal rise coming up.</p>'; return; }
-    const total = rows.reduce((t, a) => t + (a.waiting || a.open ? 0 : a.gain), 0);
-    box.innerHTML = head + (total > 0 ? `<p class="small">Listing these at their seasonal prices instead of selling today: ≈ <b class="pg">${coins(total)}</b> more after fees.</p>` : '')
-      + rows.map(sellRowHTML).join('')
-      + `<p class="small muted">The 5% listing fee is paid when you list and isn't refunded if you cancel. A listing above today's price can sit until the season; check back around the date shown in case this year's peak is lower.</p>`;
+    box.innerHTML = head
+      + (todo.length ? `<h3 class="sellh">To list (${todo.length})</h3>` + todo.map(sellRowHTML).join('') : '')
+      + (done.length ? `<h3 class="sellh">Listed, nothing to do (${done.length})</h3>` + done.map(sellRowHTML).join('') : '')
+      + `<p class="small muted">The 5% listing fee is paid when you list and isn't refunded if you cancel. Listings above today's price can sit until the season, so check back around the sell date.</p>`;
   }
   function sellRowHTML(a) {
     const nm = `<span class="nm copyable" data-copyname="${esc(a.o.name)}" title="Click to copy the name for the TP search">${esc(a.o.name)}</span>`;
-    const have = a.have ? `You have ${haveTxt(a.have)}` : '';
-    const listed = a.mine.sellQty ? `${a.mine.sellQty.toLocaleString()} listed at ${coins(a.mine.myAsk)}` : '';
-    let act, sub = [];
-    if (a.waiting && !a.have) act = `⏳ <b>Listed at the seasonal price — nothing to do.</b> Usually sells ${esc(a.when)}.`;
-    else if (a.early) act = `⚠ <b>Listed under the seasonal price.</b> Cancel and relist at ~${coins(a.exp)} to make ≈ ${coins(Math.round(TAX * (a.exp - a.mine.myAsk)))} more each.`;
-    else if (a.open) act = `🏷️ <b>Sell window is now — list at ~${coins(a.listAt)} each.</b>`;
-    else act = `🏷️ <b>List now at ~${coins(a.listAt)} each</b> <span class="muted">(or hold and list around ${esc(a.from)})</span>`;
-    if (a.have && !a.early) {
-      const fee = Math.ceil(0.05 * a.listAt * a.have), get = Math.round(TAX * a.listAt * a.have);
-      sub.push(`Listing ${a.have.toLocaleString()}: ≈ ${coins(get)} after fees when they sell${a.gain > 0 ? ` (≈ ${coins(a.gain)} more than selling today)` : ''} · listing fee ${coins(fee)} now.`);
-    }
-    sub.push(`Price usually peaks ${esc(a.when)} · Cheapest listing today: ${coins(a.lowAsk)}${a.o.fest ? ` · ${a.o.fest.e} ${esc(a.o.fest.n)}` : ''}.`);
-    return `<div class="sellrow ${a.waiting && !a.have ? 'done' : ''}"><div class="head"><span>${nm}</span><span class="small muted">${[have, listed].filter(Boolean).join(' · ')}</span></div>
-      <div class="do">${act}</div>${sub.map((l) => `<div class="sub muted">${l}</div>`).join('')}</div>`;
+    const fest = a.o.fest ? `<span class="muted small">${a.o.fest.e} ${esc(a.o.fest.n)}</span>` : '';
+    const sw = a.sureWhen.replace(/^~/, ''), pw = a.peakWhen.replace(/^~/, '');
+    const when = a.sellNow ? 'now: the cheapest listing is already above the safe price' : `~${esc(sw)} at the safe price${pw !== sw ? ` (peak ~${esc(pw)})` : ''}`;
+    const tag = { low: '<span class="tag bad">too low</span>', high: '<span class="tag bad">above peak</span>', ok: '<span class="tag ok">in window</span>' };
+    const listed = a.groups.length ? a.groups.map((g) => `${g.q.toLocaleString()} at ${coins(g.p)} ${tag[g.tag]}`).join(' · ') : '<span class="muted">none</span>';
+    const relist = a.lowQty + a.highQty;
+    const act = a.need ? `🏷️ <b>List ${a.need.toLocaleString()} at ${coins(a.listAt)} each</b>` : '✓ <b>Nothing to do</b> <span class="muted">— your listings are in the price window</span>';
+    const toList = [a.have ? `${countTxt(a.have)} from your bags and storage` : '', relist ? `${relist.toLocaleString()} to relist (cancel the ones marked below)` : ''].filter(Boolean).join(' + ');
+    const get = a.have ? (() => {
+      const fee = Math.ceil(0.05 * a.listAt * a.have), got = Math.round(TAX * a.listAt * a.have);
+      return `≈ <b>${coins(got)}</b> after fees${a.gain > 0 ? ` · <span class="pg">+${coins(a.gain)}</span> vs selling today` : ''} · listing fee ${coins(fee)} now`;
+    })() : '';
+    const kv = (k, v) => v ? `<dt>${k}</dt><dd>${v}</dd>` : '';
+    return `<div class="sellrow ${a.need ? '' : 'done'}"><div class="head"><span>${nm}</span>${fest}</div>
+      <div class="do">${act}</div>
+      <dl class="kv">
+        ${kv('To list', toList || '<span class="muted">none</span>')}
+        ${kv('Listed', listed)}
+        ${kv('Price window', `<b>${coins(a.lo)}</b> safe – ${coins(a.hi)} peak`)}
+        ${kv('Sells', when)}
+        ${kv('Today', `cheapest listing ${coins(a.lowAsk)}`)}
+        ${kv('You get', get)}
+      </dl></div>`;
   }
   function setView(v) {
     S.tpView = v === 'sell' ? 'sell' : 'ideas';

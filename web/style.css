@@ -223,3 +223,13 @@ ul.events li.empty { display: block; }
 #alert-mode { margin-right: 4px; }
 .pill.hold { background: color-mix(in srgb, #6fa8dc 22%, var(--panel)); color: #b9d6f2; }
 .pill.act { background: color-mix(in srgb, var(--accent) 25%, var(--panel)); color: var(--accent); }
+.subtabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.subtabs button { background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
+.subtabs button.on { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+#tp.sell-view .ideas-only { display: none !important; }
+#tp:not(.sell-view) #tp-sell { display: none; }
+.sellrow { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; background: var(--panel); }
+.sellrow .head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.sellrow .do { font-size: 13px; margin: 3px 0; }
+.sellrow .sub { font-size: 11.5px; }
+.sellrow.done { opacity: .75; }

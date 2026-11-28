@@ -88,7 +88,11 @@
   </section>
   <!-- ============ TRADING POST ============ -->
   <section id="tp" class="panel">
-    <p class="small muted tp-intro">📅 <b>Seasonal</b>: prices that rose in the same weeks of each of the last two years.
+    <div class="subtabs">
+      <button data-tpview="ideas">💡 Ideas to buy</button>
+      <button data-tpview="sell">🏷️ Sell what I own</button>
+    </div>
+    <p class="small muted tp-intro ideas-only">📅 <b>Seasonal</b>: prices that rose in the same weeks of each of the last two years.
       🔁 <b>Steady flips</b>: items whose buy/sell gap has paid after the 15% TP fees almost every week for six months.
       <b>Order ~N</b> is roughly how many a top buy order fills before someone outbids it; <b>Sell ~N per listing</b> is how many sell before
       someone undercuts you, so how often you'd have to relist. <b>Max</b> is the max buy price: the profit shown assumes you pay this or less. Both from the last 14 days, recent days counting more.</p>
@@ -98,18 +102,18 @@
           <option value="4">1 month</option><option value="8">2 months</option>
           <option value="13">3 months</option><option value="26">6 months</option>
         </select></label>
-      <label class="small season-only" title="Only items whose price peaked within 3 weeks of the same date in both years"><input type="checkbox" id="tp-regular"> Regular peaks only</label>
+      <label class="small season-only ideas-only" title="Only items whose price peaked within 3 weeks of the same date in both years"><input type="checkbox" id="tp-regular"> Regular peaks only</label>
       <button id="tp-refresh" class="ghost" title="Fetch current prices (and any new weekly history)">Refresh prices</button>
     </div>
-    <div class="toolbar">
+    <div class="toolbar ideas-only">
       <input id="tp-search" type="search" placeholder="Search items…">
       <select id="tp-sort" title="How to rank the items">
         <option value="plan">💰 My budget: most total profit</option><option value="real">Realistic: buy-now first, most gold per order</option><option value="gold">Most gold (profit × daily volume)</option><option value="roi">Best % return</option><option value="each">Most profit per item</option>
       </select>
     </div>
-    <div id="tp-kinds" class="legend"></div>
-    <div id="tp-fests" class="legend season-only"></div>
-    <div class="toolbar plan-only">
+    <div id="tp-kinds" class="legend ideas-only"></div>
+    <div id="tp-fests" class="legend season-only ideas-only"></div>
+    <div class="toolbar plan-only ideas-only">
       <label class="small">Budget <input id="tp-budget" type="number" min="1" step="10" style="width:80px"> gold</label>
       <label class="small" title="Each time you check you can re-place a buy order at the top (and relist sells)">I check the TP
         <select id="tp-checks"><option value="1">once a day</option><option value="2">twice a day</option><option value="4">~4× a day</option><option value="8">~8× a day</option></select></label>
@@ -117,7 +121,8 @@
         <select id="tp-slots"><option value="5">5 items</option><option value="10">10 items</option><option value="20">20 items</option><option value="50">50 items</option></select></label>
     </div>
     <div id="tp-orders" class="small"></div>
-    <div id="tp-list"></div>
+    <div id="tp-list" class="ideas-only"></div>
+    <div id="tp-sell"></div>
     <p id="tp-status" class="small muted"></p>
     <p class="muted small foot">Prices &amp; history: <a href="#" data-open="https://datawars2.ie">DataWars2</a> (weekly snapshots, 2 years).
       These are past patterns, not promises: a new release or a change to drop rates can break them.

@@ -788,16 +788,24 @@
     const lowAsk = mine.lowAsk || o.sell, lo = o.sure, hi = Math.max(o.sure, o.exp);
     const sellNow = lowAsk > lo;                                       // the market already pays the safe price
     const listAt = sellNow ? lowAsk - 1 : cleanPrice(lo);
-    // a listing is fine anywhere near the window: only clearly-too-cheap or over-the-peak ones need a change
-    const groups = Object.entries(mine.asks || {}).map(([p, q]) => ({ p: +p, q, tag: +p < lo * 0.9 ? 'low' : +p > hi * 1.1 ? 'high' : 'ok' }))
+    // a listing is fine anywhere near the window: only clearly-too-cheap or over-the-peak ones need a change.
+    // Once the market already pays the safe price, the window says nothing about your listings (the price has
+    // moved past its history): they're plain listings, checked for undercuts like any other.
+    const tagOf = (p) => sellNow ? 'ok' : p < lo * 0.9 ? 'low' : p > hi * 1.1 ? 'high' : 'ok';
+    const groups = Object.entries(mine.asks || {}).map(([p, q]) => ({ p: +p, q, tag: tagOf(+p) }))
       .sort((x, y) => x.p - y.p);
     const qty = (t) => groups.filter((g) => g.tag === t).reduce((n, g) => n + g.q, 0);
     return { o, have, mine, lowAsk, lo, hi, sellNow, listAt, groups, lowQty: qty('low'), highQty: qty('high'), okQty: qty('ok'),
-      listed: mine.sellQty || 0, rises: lo > lowAsk * 1.05, need: have + qty('low') + qty('high'), sureWhen: weekRange(o.sureWin), peakWhen: weekRange(o.sellWin) };
+      listed: mine.sellQty || 0, rises: lo > lowAsk * 1.05,
+      inSeason: !!ideaSeason[id] && o.sureWin[0] <= 0,   // a real seasonal pick whose sell window is open now
+      need: have + qty('low') + qty('high'), sureWhen: weekRange(o.sureWin), peakWhen: weekRange(o.sellWin) };
   }
   // round down to a price that's easy to type: 10c steps under 1g, 1s steps above
   const cleanPrice = (c) => (c >= 10000 ? Math.floor(c / 100) * 100 : c >= 100 ? Math.floor(c / 10) * 10 : Math.max(1, Math.floor(c)));
-  const isSeasonal = (a) => a && (a.rises || a.listed);
+  // seasonal = still waiting for its season (rising, or listed ahead of it), or a seasonal pick you own whose
+  // window is open and the market already pays the safe price. Anything else that trades above its old
+  // seasonal prices (bank materials, gear) is just an ordinary item, and its listings ordinary listings.
+  const isSeasonal = (a) => a && (a.rises || (a.listed && !a.sellNow) || (a.sellNow && a.have > 0 && a.inSeason));
   const countTxt = (n) => `${n.toLocaleString()}${MY.heldExact ? '' : ' (estimated from your last 90 days of trades)'}`;
   async function loadMyOrders() {
     const box = $('#tp-orders');

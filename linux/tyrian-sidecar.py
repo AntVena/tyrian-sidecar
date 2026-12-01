@@ -10,12 +10,15 @@ Needs GTK 3 + WebKitGTK through PyGObject, e.g. on Debian/Ubuntu:
     sudo apt install python3-gi gir1.2-webkit2-4.1
 """
 import base64
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 import threading
 import urllib.parse
 import urllib.request
@@ -48,6 +51,10 @@ WINDOW_STATE = os.path.join(SUPPORT, "window.json")
 WIKI_DATA = "https://wiki.guildwars2.com/index.php?title=Widget:Event_timer/data.json&action=raw"
 ALLOWED_HOSTS = {"wiki.guildwars2.com", "api.guildwars2.com"}
 UA = "TyrianSidecar/1.0 (personal desktop app)"
+# Updates come from this repository's GitHub releases.
+REPO = "AntVena/tyrian-sidecar"
+LATEST_URL = f"https://api.github.com/repos/{REPO}/releases/latest"
+LINUX_ASSET = "tyrian-sidecar-linux.tar.gz"
 SELFTEST = "--selftest" in sys.argv
 
 
@@ -57,6 +64,13 @@ def read_text(path):
             return f.read()
     except OSError:
         return None
+
+
+VERSION = (read_text(os.path.join(ROOT, "VERSION")) or "").strip()
+# Only a copy put in place by install.sh updates itself (it runs the new install.sh);
+# a git checkout is updated with git pull.
+INSTALL_DIR = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "tyrian-sidecar")
+UPDATABLE = bool(VERSION) and os.path.realpath(ROOT) == os.path.realpath(INSTALL_DIR) and os.access(ROOT, os.W_OK)
 
 
 def write_private(text, path):
@@ -108,6 +122,8 @@ def boot_script():
       settings: JSON.parse({js_string(settings)}),
       eventData: JSON.parse({js_string(events)}),
       eventSource: {js_string(source)},
+      version: {js_string(VERSION)},
+      updatable: {"true" if UPDATABLE else "false"},
       waypoints: {lenient("waypoints")}
     }};
     // Ask the shell and wait for the answer (fetch, readCache). The macOS shell has
@@ -275,6 +291,8 @@ class Sidecar(Gtk.Application):
             self.notify(str(b.get("title") or "GW2"), str(b.get("body") or ""))
         elif cmd == "ask" and isinstance(b.get("req"), dict):
             self.ask(b.get("id"), b["req"])
+        elif cmd == "restart":
+            self.restart()
         elif cmd == "selftest" and SELFTEST:
             self.finish_selftest(b.get("result") or {})
 
@@ -295,6 +313,10 @@ class Sidecar(Gtk.Application):
             self.native_fetch(req_id, req.get("url"))
         elif req.get("cmd") == "fetchImage":
             self.native_fetch_image(req_id, req.get("url"))
+        elif req.get("cmd") == "checkUpdate":
+            self.check_update(req_id)
+        elif req.get("cmd") == "installUpdate":
+            self.install_update(req_id, req.get("version"))
         else:
             self.reply(req_id, None, "unknown request")
 
@@ -335,6 +357,82 @@ class Sidecar(Gtk.Application):
                 err = str(e)
             GLib.idle_add(lambda: self.reply(req_id, text, err) and False)
         threading.Thread(target=work, daemon=True).start()
+
+    # ---- updates from GitHub releases ---------------------------------------------------
+    def latest_release(self):
+        req = urllib.request.Request(LATEST_URL, headers={"User-Agent": UA, "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            rel = json.loads(r.read().decode("utf-8"))
+        assets = {a.get("name"): a.get("browser_download_url") for a in rel.get("assets") or []}
+        return {"version": (rel.get("tag_name") or "").lstrip("v"), "url": rel.get("html_url") or "",
+                "notes": (rel.get("body") or "")[:4000], "asset": assets.get(LINUX_ASSET), "sums": assets.get("SHA256SUMS")}
+
+    def check_update(self, req_id):
+        def work():
+            try:
+                rel, err = self.latest_release(), None
+                rel.pop("sums", None)
+                rel["asset"] = bool(rel["asset"])
+                text = json.dumps(rel)
+            except Exception as e:  # noqa: BLE001
+                text, err = None, str(e)
+            GLib.idle_add(lambda: self.reply(req_id, text, err) and False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def install_update(self, req_id, want):
+        """Download the release archive, check it against SHA256SUMS, unpack it and run its install.sh."""
+        if not UPDATABLE:
+            self.reply(req_id, None, "This copy can't update itself (running from source, or not writable).")
+            return
+
+        def get(url, limit=100_000_000):
+            u = urllib.parse.urlparse(url or "")
+            if u.scheme != "https" or u.hostname != "github.com" or not u.path.startswith(f"/{REPO}/releases/download/"):
+                raise ValueError("unexpected download URL")
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA}), timeout=120) as r:
+                data = r.read(limit + 1)
+            if len(data) > limit:
+                raise ValueError("download too large")
+            return data
+
+        def work():
+            text, err = None, None
+            try:
+                rel = self.latest_release()
+                if want and rel["version"] != want:
+                    raise ValueError(f"latest release is {rel['version']}, not {want}")
+                if not rel["asset"] or not rel["sums"]:
+                    raise ValueError("the release has no Linux download")
+                data = get(rel["asset"])
+                sums = get(rel["sums"], 100_000).decode("utf-8")
+                expect = next((ln.split()[0] for ln in sums.splitlines() if ln.split()[-1:] == [LINUX_ASSET]), None)
+                if not expect or hashlib.sha256(data).hexdigest() != expect.lower():
+                    raise ValueError("download doesn't match its checksum")
+                with tempfile.TemporaryDirectory() as tmp:
+                    arc = os.path.join(tmp, LINUX_ASSET)
+                    with open(arc, "wb") as f:
+                        f.write(data)
+                    out = os.path.join(tmp, "x")
+                    with tarfile.open(arc, "r:gz") as t:
+                        for m in t.getmembers():   # no absolute paths, .. or links out of the folder
+                            if m.name.startswith("/") or ".." in m.name.split("/") or m.issym() or m.islnk() or m.isdev():
+                                raise ValueError("unexpected file in the archive: " + m.name)
+                        t.extractall(out)
+                    script = os.path.join(out, "tyrian-sidecar", "linux", "install.sh")
+                    if not os.path.isfile(script):
+                        raise ValueError("archive has no install script")
+                    p = subprocess.run(["sh", script], capture_output=True, text=True, timeout=120)
+                    if p.returncode:
+                        raise ValueError((p.stdout + p.stderr).strip()[-400:] or "install failed")
+                text = json.dumps({"version": rel["version"]})
+            except Exception as e:  # noqa: BLE001
+                err = str(e)
+            GLib.idle_add(lambda: self.reply(req_id, text, err) and False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def restart(self):
+        self.on_close()
+        os.execv(sys.executable, [sys.executable, os.path.realpath(__file__)] + [a for a in sys.argv[1:] if a != "--selftest"])
 
     def open_uri(self, uri):
         try:

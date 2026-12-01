@@ -900,6 +900,78 @@ function achHTML(d) {
     <a href="#" data-open="${esc('https://gw2efficiency.com/account/achievements?filter.search=' + encodeURIComponent(d.name))}">gw2efficiency</a></div></div>`;
 }
 
+// ================================================================= UPDATES
+// The native shell checks this repository's GitHub releases. A newer one is downloaded,
+// checked against its SHA-256 and installed in place (unless auto-install is off); then a
+// bar offers a restart. A copy that can't update itself (run from source) only shows a link.
+const UPD_EVERY = 12 * 36e5;
+S.autoUpdate = S.autoUpdate !== false;
+let updBusy = false;
+const verParts = (v) => String(v || '').split(/[.-]/).slice(0, 3).map((x) => parseInt(x, 10) || 0);
+function newerVersion(a, b) {   // a > b ?
+  const x = verParts(a), y = verParts(b);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+function updateBar(html) {
+  const el = $('#update-bar');
+  el.innerHTML = html || ''; el.classList.toggle('hidden', !html);
+}
+function showUpdate(rel, state, err) {
+  const notes = rel.url ? ` <a href="#" data-open="${esc(rel.url)}">What's new</a>` : '';
+  const auto = BOOT.updatable ? ` <button class="link small" data-upd="toggle">${S.autoUpdate ? 'Turn off auto-install' : 'Install updates automatically'}</button>` : '';
+  if (state === 'installed') updateBar(`⬆️ <b>Updated to ${esc(rel.version)}</b>.${notes} <button data-upd="restart">Restart now</button>`);
+  else if (state === 'installing') updateBar(`⬆️ Installing ${esc(rel.version)}…`);
+  else if (!BOOT.updatable) updateBar(`⬆️ <b>${esc(rel.version)} is out</b> (you have ${esc(BOOT.version)}).${notes}${rel.url ? ` <a href="#" data-open="${esc(rel.url)}">Download</a>` : ''} <button class="link small" data-upd="later">Later</button>`);
+  else updateBar(`⬆️ <b>${esc(rel.version)} is out</b> (you have ${esc(BOOT.version)}).${notes} <button data-upd="install">Install</button> <button class="link small" data-upd="later">Later</button>${auto}`
+    + (err ? `<div class="small bad">Couldn't install: ${esc(err)}</div>` : ''));
+}
+let lastRel = null;
+async function checkUpdate(manual) {
+  if (!hasNative || !BOOT.version || updBusy) return;
+  if (!manual && Date.now() - (S.updChecked || 0) < UPD_EVERY) return;
+  updBusy = true;
+  try {
+    const rel = JSON.parse(await nativeAsk({ cmd: 'checkUpdate' }));
+    S.updChecked = Date.now(); store.save();
+    lastRel = rel;
+    if (!rel.version || !newerVersion(rel.version, BOOT.version)) { if (manual) toast(`You have the latest version (${BOOT.version})`); return; }
+    if (S.updInstalled === rel.version) { showUpdate(rel, 'installed'); return; }
+    if (!manual && S.updSkip === rel.version) return;
+    if (BOOT.updatable && S.autoUpdate && rel.asset) { updBusy = false; await installUpdate(rel); return; }
+    showUpdate(rel);
+  } catch (e) {
+    if (manual) toast("Couldn't check for updates: " + e.message);
+  } finally { updBusy = false; }
+}
+async function installUpdate(rel) {
+  if (updBusy) return; updBusy = true;
+  showUpdate(rel, 'installing');
+  try {
+    await nativeAsk({ cmd: 'installUpdate', version: rel.version });
+    S.updInstalled = rel.version; store.save();
+    showUpdate(rel, 'installed');
+    notify('Tyrian Sidecar updated', `Version ${rel.version} is installed. Restart the app to use it.`);
+  } catch (e) {
+    showUpdate(rel, null, e.message || String(e));
+  } finally { updBusy = false; }
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-upd]'); if (!b || !lastRel) return;
+  const a = b.dataset.upd;
+  if (a === 'install') installUpdate(lastRel);
+  else if (a === 'restart') native('restart');
+  else if (a === 'later') { S.updSkip = lastRel.version; store.save(); updateBar(''); }
+  else if (a === 'toggle') { S.autoUpdate = !S.autoUpdate; store.save(); showUpdate(lastRel); }
+});
+if (BOOT.version) {
+  $('#ver').textContent = 'v' + BOOT.version; $('#ver').classList.remove('hidden');
+  $('#ver').addEventListener('click', () => checkUpdate(true));
+  if (S.updInstalled && !newerVersion(S.updInstalled, BOOT.version)) { delete S.updInstalled; store.save(); }   // restarted into it
+  setTimeout(() => checkUpdate(false), 20000);          // after startup, so it never slows the first paint
+  setInterval(() => { if (!document.hidden) checkUpdate(false); }, 60 * 6e4);
+}
+
 // ---------------------------------------------------------------- start
 setEventData(BOOT.eventData, BOOT.eventSource);
 // waypoint names for the timers (cached; fetched once in the background otherwise)

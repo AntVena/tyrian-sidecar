@@ -8,6 +8,18 @@ A lightweight desktop window to keep next to Guild Wars 2, with some of what Bli
 
 ## Install
 
+The easiest way is a release build from the [Releases page](https://github.com/AntVena/tyrian-sidecar/releases/latest):
+
+- **macOS**: download `Tyrian-Sidecar-macOS.zip`, unzip it and move **Tyrian Sidecar** to Applications. It isn't notarised, so the first time, right-click it and choose **Open** (or run `xattr -dr com.apple.quarantine "/Applications/Tyrian Sidecar.app"`).
+- **Linux**: download `tyrian-sidecar-linux.tar.gz`, unpack it and run `./tyrian-sidecar/linux/install.sh` (it needs the packages listed below).
+
+Or build it from source as below.
+
+### Updates
+
+Release builds update themselves. About every 12 hours the app checks the latest GitHub release. If there's a newer one, it downloads the file for your system, checks it against the release's `SHA256SUMS`, and installs it in place. A bar then offers to restart. You can turn auto-install off in that bar, and then it only tells you and offers an **Install** button. Click the version number in the header to check now. A copy run from a git checkout only tells you about new versions; update it with `git pull`.
+
+
 ### macOS
 
 Needs the Xcode command line tools (`xcode-select --install`).
@@ -45,6 +57,10 @@ Start **Tyrian Sidecar** from your app menu, or run `tyrian-sidecar`. To run it 
 | Settings and caches (moved automatically from the old `GW2Companion` / `gw2-companion` folder) | `~/Library/Application Support/TyrianSidecar/` | `~/.config/tyrian-sidecar/` |
 
 Files are readable only by you (mode 600). If something breaks inside the app window, the last few script errors are kept in `errors.json` in the same folder. Your API key stays in the settings file and is only ever sent to `api.guildwars2.com`.
+
+## Releasing
+
+The version is in `VERSION`. Bump it in a pull request (e.g. `1.1.0` → `1.2.0`). When that reaches `main`, the **Release** workflow builds the macOS app and the Linux archive, writes `SHA256SUMS`, and publishes them as GitHub Release `v1.2.0` with notes generated from the merged pull requests. Installed apps pick it up on their next check. The workflow can also be run by hand from the Actions tab; it skips a version that's already released.
 
 ## How it works
 

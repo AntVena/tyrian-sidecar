@@ -6,6 +6,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: for f in web/*.js; do node --check "$f"; done
+      - name: VERSION looks like 1.2.3
+        run: grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' VERSION
   macos:
     runs-on: macos-latest
     steps:

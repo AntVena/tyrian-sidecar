@@ -174,11 +174,6 @@ ul.events li.soon .cd { color: var(--accent); }
 .copyable:hover { text-decoration: underline dotted; }
 .tpi .top .ob { flex: 1; text-align: right; font-size: 11px; white-space: nowrap; }
 .ob .ok { color: var(--good); } .ob .bad { color: #e07a5f; font-weight: 600; }
-.myord { font-size: 12px; margin: 0 0 3px; }
-.myord:empty { display: none; }
-.myord > div { padding: 3px 8px; border-radius: 4px; background: var(--panel-2); margin-bottom: 2px; }
-.ordsum { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; margin-bottom: 8px; }
-.ordsum .copyable { color: var(--accent); }
 
 /* trading post cards */
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
@@ -200,9 +195,6 @@ ul.events li.soon .cd { color: var(--accent); }
 .pill { display: inline-block; font-size: 10.5px; font-weight: 600; padding: 0 6px; border-radius: 9px; line-height: 1.6; white-space: nowrap; }
 .pill.ok { background: color-mix(in srgb, var(--good) 22%, var(--panel)); color: #a8e3ab; }
 .pill.bad { background: color-mix(in srgb, #e07a5f 25%, var(--panel)); color: #ffb3a0; }
-.ordsum .osl { margin-top: 3px; }
-.ordsum .osl.act { color: var(--text); }
-.ordsum .osl.muted .copyable { color: var(--muted); }
 
 /* timer rows: explicit times, group-by and LFG */
 .ev-main .times { font-size: 11px; color: var(--text); margin-top: 2px; }
@@ -226,45 +218,34 @@ ul.events li.empty { display: block; }
 .subtabs { display: flex; gap: 4px; margin-bottom: 8px; }
 .subtabs button { background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
 .subtabs button.on { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
-#tp.sell-view .ideas-only { display: none !important; }
-#tp:not(.sell-view) #tp-sell { display: none; }
-.sellrow { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 6px; background: var(--panel); }
-.sellrow .head { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; flex-wrap: wrap; }
-.sellrow .do { font-size: 13px; margin: 3px 0; }
-.sellrow .sub { font-size: 11.5px; }
-.sellrow.done { opacity: .75; }
-/* Trading Post: "Your Trading Post" as action sections of expandable cards */
-.ordsum .oh { margin-bottom: 4px; }
-.ostat { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 2px; }
-.osec { margin-top: 8px; }
-.osec h4, .osec > summary { font-size: 12px; font-weight: 400; margin: 0 0 5px; cursor: default; }
-.osec > summary { cursor: pointer; color: var(--muted); }
-.osec .ot { font-weight: 600; color: var(--text); }
-.osec .on { display: inline-block; min-width: 16px; text-align: center; font-size: 10.5px; font-weight: 700; padding: 0 5px; border-radius: 8px; background: var(--panel-2); }
-.ocards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 5px; align-items: start; }
-.ocard { background: var(--panel-2); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; font-size: 12px; }
-.ocard.rebid { border-left-color: var(--accent); }
-.ocard.relist, .ocard.list { border-left-color: #6fa8dc; }
-.ocard.leave, .ocard.other { border-left-color: #e07a5f; }
-.ocard.fine { border-left-color: var(--good); }
-.ocard > summary { list-style: none; cursor: pointer; padding: 5px 8px; display: grid; gap: 1px; }
-.ocard > summary::-webkit-details-marker { display: none; }
-.ocard > summary:hover .nm { text-decoration: underline dotted; }
-.ocard .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ocard .nm::before { content: "▸ "; color: var(--muted); }
-.ocard[open] .nm::before { content: "▾ "; }
-.ocard .oact { color: var(--text); }
-.ocard .owarn { color: #ffb3a0; font-size: 11px; }
-.ocard .kv { padding: 2px 8px 4px 20px; font-size: 11.5px; }
-.ocard .kv dt { color: var(--muted); }
-.ocard .obtn { padding: 0 8px 6px 20px; display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 11.5px; }
+/* Trading Post: To do / My items rows. One row per item, all its actions on it, details on click */
+#tp:not(.view-ideas) .ideas-only { display: none !important; }
+#tp.view-ideas .mine-only { display: none !important; }
+.subtabs .n { font-size: 10.5px; font-weight: 700; padding: 0 5px; border-radius: 8px; background: var(--panel-2); }
+.subtabs .n:empty { display: none; }
+.ohead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-bottom: 6px; }
+.irows { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.irow + .irow { border-top: 1px solid var(--line); }
+.irow > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: minmax(140px, 220px) 1fr; gap: 2px 12px; padding: 6px 10px; align-items: baseline; font-size: 12.5px; }
+.irow > summary::-webkit-details-marker { display: none; }
+.irow > summary:hover { background: var(--panel-2); }
+.irow .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.irow .nm::before { content: "▸ "; color: var(--muted); font-weight: 400; }
+.irow[open] .nm::before { content: "▾ "; }
+.irow .do { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.irow .a .muted { font-size: 11.5px; }
+.irow .a.stop b, .irow .a.leave b, .irow .a.outbid b { color: #ffb3a0; }
+.irow .warn { color: #ffb3a0; font-weight: 600; }
+.irow.done .nm { font-weight: 400; color: var(--muted); }
+.irow[open] { background: var(--bg); }
+.idet { padding: 2px 10px 8px 24px; }
+.idet .kv { font-size: 12px; }
+.idet .obtn { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: 5px; font-size: 12px; }
+.info { color: var(--muted); cursor: help; }
+.golink { border: 0; cursor: pointer; font-family: inherit; }
 .oclear { margin: 8px 0 0; color: var(--good); }
-.flash { outline: 2px solid var(--accent); outline-offset: 2px; transition: outline-color 1.5s; }
-/* Sell what I own */
-.sellhead { display: grid; gap: 4px; margin-bottom: 10px; }
-.sellh { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 12px 0 6px; }
-.sellrow .head .nm { font-weight: 600; font-size: 13.5px; }
-.sellrow .do { font-size: 13.5px; margin: 4px 0 6px; }
+.flash { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 520px) { .irow > summary { grid-template-columns: 1fr; } }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; font-size: 12px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }
@@ -284,7 +265,6 @@ ul.events li.empty { display: block; }
 .ftabs .n, .fsub .n { display: inline-block; min-width: 14px; padding: 0 4px; margin-left: 2px; border-radius: 8px; background: var(--panel-2); font-size: 10px; color: var(--text); }
 .ftabs .when, .fsub .when { font-size: 10px; color: var(--muted); }
 .fsub button.live .when, .ftabs .when { color: var(--good); font-weight: 600; }
-#tp.sell-view .fsub { margin-top: 0; }
 /* seasonal idea cards: buy vs sell, balanced by the sell rate */
 .cards .tcard.big { grid-column: span 2; padding: 8px 10px; }
 @media (max-width: 460px) { .cards .tcard.big { grid-column: auto; } }
@@ -349,7 +329,6 @@ ul.events li.empty { display: block; }
 .mbar i { display: block; height: 100%; background: var(--good); }
 .mbar.over i { background: #e07a5f; }
 .macts { display: flex; flex-wrap: wrap; gap: 3px; }
-.ocard summary .go { margin-left: auto; font-size: 11px; white-space: nowrap; }
 button.help { padding: 2px 9px; font-weight: 700; }
 button.help.on { border-color: var(--accent); color: var(--accent); }
 button.link.ver { font-size: 10.5px; color: var(--muted); padding: 0 4px; text-decoration: none; }

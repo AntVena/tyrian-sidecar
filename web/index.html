@@ -91,17 +91,18 @@
   <!-- ============ TRADING POST ============ -->
   <section id="tp" class="panel">
     <div class="subtabs">
-      <button data-tpview="ideas">💡 Ideas to buy</button>
-      <button data-tpview="sell">🏷️ Sell what I own</button>
+      <button data-tpview="todo" title="Only items that need something from you, biggest first">✅ To do <span class="n" id="tp-n-todo"></span></button>
+      <button data-tpview="mine" title="Everything you bid on, list, or hold for a season">🎒 My items <span class="n" id="tp-n-mine"></span></button>
+      <button data-tpview="ideas" title="What to buy: seasonal holds and steady flips">💡 Ideas</button>
     </div>
     <div id="tp-tabs" class="ftabs ideas-only"></div>
-    <div id="tp-subtabs" class="fsub hidden" title="Soonest festival first"></div>
+    <div id="tp-subtabs" class="fsub hidden ideas-only" title="Soonest festival first"></div>
     <p id="tp-intro" class="small muted tp-intro ideas-only hidden">📅 <b>Seasonal</b>: prices that rose in the same weeks of each of the last two years.
       🔁 <b>Steady flips</b>: items whose buy/sell gap has paid after the 15% TP fees almost every week for six months.
       <b>Order ~N</b> is roughly how many a top buy order fills before someone outbids it; <b>Sell ~N per listing</b> is how many sell before
       someone undercuts you, so how often you'd have to relist. <b>Max</b> is the max buy price: the profit shown assumes you pay this or less. Both from the last 14 days, recent days counting more.</p>
     <div class="toolbar">
-      <label class="small season-only">I can hold for
+      <label class="small season-only" title="How far ahead a seasonal rise can be and still count. Also decides which items you own count as seasonal.">I can hold for
         <select id="tp-hold">
           <option value="4">1 month</option><option value="8">2 months</option>
           <option value="13">3 months</option><option value="26">6 months</option>
@@ -128,9 +129,8 @@
       <label class="small" title="How many different items you're willing to keep orders/listings going for">Juggle up to
         <select id="tp-slots"><option value="5">5 items</option><option value="10">10 items</option><option value="20">20 items</option><option value="50">50 items</option></select></label>
     </div>
-    <div id="tp-orders" class="small"></div>
+    <div id="tp-orders" class="mine-only"></div>
     <div id="tp-list" class="ideas-only"></div>
-    <div id="tp-sell"></div>
     <p id="tp-status" class="small muted"></p>
     <p class="muted small foot">Prices &amp; history: <a href="#" data-open="https://datawars2.ie">DataWars2</a> (weekly snapshots, 2 years).
       These are past patterns, not promises: a new release or a change to drop rates can break them.

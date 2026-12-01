@@ -934,7 +934,7 @@
     document.querySelectorAll('#tp-list .ob, #tp-list .mgo').forEach((el) => {
       const it = byId.get(+(el.dataset.ob || el.dataset.mgo));
       el.innerHTML = !it ? '' : it.acts.length
-        ? `<button class="pill bad golink" data-tpgo="${it.id}" title="Open in To do">${ICON[it.acts[0].k]} ${esc(it.acts[0].t)}${it.acts.length > 1 ? ' +' + (it.acts.length - 1) : ''} ›</button>`
+        ? `<button class="pill bad golink" data-tpgo="${it.id}" title="Open in To do: ${esc(it.acts.map((x) => x.t.replace(/<[^>]+>/g, '')).join(' · '))}">${ICON[it.acts[0].k]} ${it.acts[0].t}${it.acts.length > 1 ? ' +' + (it.acts.length - 1) : ''} ›</button>`
         : `<button class="pill ok golink" data-tpgo="${it.id}" title="Open in My items">✓ Yours ›</button>`;
     });
     const todo = ITEMS.filter((it) => it.acts.length);

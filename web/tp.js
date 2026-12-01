@@ -556,9 +556,9 @@
       n++; qty += q; inv += q * o.buyAt; prof += q * o.profit; safe += q * (TAX * o.sure - o.buyAt);
     }
     if (!n) { el.innerHTML = ''; return; }
-    el.innerHTML = `📅 <b>${n} seasonal idea${n > 1 ? 's' : ''}</b> · ${qty.toLocaleString()} items · invested <b>${coins(sv(inv))}</b>`
-      + ` <span class="muted">(avg ${coins(inv / qty)}/item)</span> → ≈ <b class="pg">${coins(sv(prof))}</b> expected profit total`
-      + ` <span class="muted">· ${coins(sv(safe))} at the safe prices · plan to sell ${Math.round(sellBuf() * 100)}% of each window${waiting ? ` · ${waiting} still sizing` : ''}</span>`;
+    el.title = `${n} seasonal ideas, ${qty.toLocaleString()} items: invested (average per item) → expected profit in total; safe = if prices only reach the safe price. Planning to sell ${Math.round(sellBuf() * 100)}% of each window.`;
+    el.innerHTML = `📅 ${n} · ${qty.toLocaleString()} items · <b>${coins(sv(inv))}</b> <span class="muted">avg ${coins(inv / qty)}</span>`
+      + ` → <b class="pg">+${coins(sv(prof))}</b> <span class="muted">safe +${coins(sv(safe))}${waiting ? ` · ${waiting} sizing…` : ''}</span>`;
   }
   // ---- tabs: All / 📅 Seasonal / 🔁 Steady flips; Seasonal has one subtab per festival (soonest
   // first). "Sell what I own" is all seasonal, so it shows only the festival subtabs.
@@ -629,24 +629,23 @@
     const buy = `<div class="side buy"><div class="sh when-buy">🛒 Buy ${o.buyWin ? weekRange(o.buyWin) : 'now'}</div>
       <div class="big">${qty == null ? '…' : qty < 1 ? '—' : n(qty)}</div>
       <div>max ${coins(o.buyAt)} each</div>
-      ${qty ? `<div class="muted">≈ ${coins(sv(qty * o.buyAt))} invested</div>` : ''}
-      ${z ? `<div class="muted">~${perDay(z.buyDay)}/day fills over ~${z.buyDays}d</div>` : ''}</div>`;
+      ${z ? `<div class="muted" title="Buy orders you can expect to fill per day, over the buy window">${perDay(z.buyDay)}/day · ${z.buyDays}d</div>` : ''}</div>`;
     const sell = `<div class="side sell"><div class="sh when-sell">🏷️ Sell ${weekRange(o.sureWin || o.sellWin)}</div>
       <div class="big">~${coins(o.exp)}</div>
-      <div>safe ${coins(o.sure)} · peak ${weekRange(o.sellWin)}</div>
-      ${z ? `<div class="muted">~${perDay(z.sellDay)}/day you can sell · ${n(z.canSell)} in ~${z.sellDays}d</div>` : ''}
-      ${z && qty ? `<div class="muted">clears in ~${Math.max(1, Math.round(qty / Math.max(z.sellDay, 1e-9)))}d</div>` : ''}</div>`;
+      <div title="Safe price: held 4+ weeks in both past seasons. Usual peak ${esc(weekRange(o.sellWin))}.">safe ${coins(o.sure)}</div>
+      ${z ? `<div class="muted" title="You can sell ~${perDay(z.sellDay)} a day; the window lasts ~${z.sellDays} days${qty ? `; yours clear in ~${Math.max(1, Math.round(qty / Math.max(z.sellDay, 1e-9)))} days` : ''}">${perDay(z.sellDay)}/day · ${z.sellDays}d${qty ? ` · clears ${Math.max(1, Math.round(qty / Math.max(z.sellDay, 1e-9)))}d` : ''}</div>` : ''}</div>`;
     let bal = '';
     if (z) {
       const top = Math.max(z.canBuy, z.canSell, 1), pc = (x) => Math.min(100, (x / top) * 100).toFixed(1);
       bal = `<div class="bal" title="Bar = what the sell window can absorb at today's sell rate. Green line = what you can buy. The marker is the ${Math.round(sellBuf() * 100)}% safety stop.">
         <div class="bar"><i class="cansell" style="width:${pc(z.canSell)}%"></i><i class="buf" style="left:${pc(z.safeSell)}%"></i><i class="canbuy" style="width:${pc(z.canBuy)}%"></i><i class="qty" style="left:${pc(qty || 0)}%"></i></div>
-        <div class="small muted">${qty < 1 ? '🛑 Sells too slowly to be worth it in this window.'
-          : z.limit === 'sell' ? `⚖️ Stop at <b>${n(qty)}</b>: ~${n(z.canSell)} should sell in the ~${z.sellDays}d window at today's rate; planning for ${Math.round(sellBuf() * 100)}% of that leaves room if the season is slow${z.canBuy > z.canSell ? ` (you could buy ${n(z.canBuy)})` : ''}.`
-          : `⚖️ Buying is the limit: ~${n(z.canBuy)} in the buy window, the season could take ~${n(z.safeSell)} safely.`}${p && p.partial ? ' Budget covers part of it.' : ''}</div></div>`;
+        <div class="small muted">${qty < 1 ? '🛑 Too slow to sell'
+          : z.limit === 'sell' ? `<span title="~${n(z.canSell)} should sell in the window at today's rate; you plan on ${Math.round(sellBuf() * 100)}% of that. You could buy ${n(z.canBuy)}.">⚖️ Stop <b>${n(qty)}</b> · sells ~${n(z.canSell)}</span>`
+          : `<span title="You can only buy ~${n(z.canBuy)} in the buy window; the season could take ~${n(z.safeSell)}.">⚖️ Buy-limited · sells ~${n(z.canSell)}</span>`}${p && p.partial ? ' · part-funded' : ''}</div></div>`;
     } else bal = `<div class="small muted">${fd === null && FILL[o.id] && FILL[o.id].none ? 'Not enough recent trades to size this; buy a small batch.' : 'Sizing from recent buy and sell rates…'}</div>`;
-    const prof = qty > 0 && z ? `<div class="cp totals"><span>Invested <b>${coins(sv(qty * o.buyAt))}</b> <span class="muted">· avg ${coins(o.buyAt)}/item</span></span>
-      <span>→ ≈ <b class="pg">${coins(sv(qty * o.profit))}</b> profit total <span class="muted">· ${coins(o.profit)}/item · ${coins(sv(qty * (TAX * o.sure - o.buyAt)))} at the safe price</span></span></div>` : '';
+    const prof = qty > 0 && z ? `<div class="cp totals" title="Invested (average per item) → expected profit in total (per item). Safe: profit if it only reaches the safe price.">
+      <span><b>${coins(sv(qty * o.buyAt))}</b> <span class="muted">avg ${coins(o.buyAt)}</span></span>
+      <span>→ <b class="pg">+${coins(sv(qty * o.profit))}</b> <span class="muted">${coins(o.profit)}/ea · safe +${coins(sv(qty * (TAX * o.sure - o.buyAt)))}</span></span></div>` : '';
     return `<div class="sides">${buy}<div class="arrow">→</div>${sell}</div>${bal}${prof}`;
   }
   // Compact card: how many to buy, then when to sell (holding) or "flip anytime", and the profit.

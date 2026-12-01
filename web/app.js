@@ -429,7 +429,7 @@ async function pool(items, n, fn) {
 }
 function status(msg) { $('#m-status').textContent = msg || ''; }
 
-const DEFS_VERSION = 4;
+const DEFS_VERSION = 5;   // 5: full insight routes + wiki images
 const WIKI_API = 'https://wiki.guildwars2.com/api.php';
 
 // The wiki blocks cross-site browser requests, so in the app the native side fetches it.
@@ -439,10 +439,27 @@ async function wikiJSON(url) {
   return getJSON(url);
 }
 
+// [[File:...]] links can hold nested [[links]] in their caption, so find their ends by counting brackets.
+// Returns the text without them, and the files found ([name, caption]).
+function takeFiles(s) {
+  const files = [];
+  let out = '', i = 0;
+  const re = /\[\[\s*(?:File|Image)\s*:/gi;
+  for (let m; (m = re.exec(s));) {
+    let depth = 0, j = m.index;
+    for (; j < s.length; j++) {
+      if (s.startsWith('[[', j)) { depth++; j++; } else if (s.startsWith(']]', j)) { depth--; j++; if (!depth) break; }
+    }
+    const parts = s.slice(m.index + m[0].length, j - 1).split('|');
+    const cap = parts.slice(1).filter((p) => !/^\s*(thumb|thumbnail|frame|frameless|left|right|center|none|upright.*|\d+(x\d+)?px|link=.*|alt=.*)\s*$/i.test(p)).pop();
+    files.push([parts[0].trim(), cap ? wikiPlain(cap) : '']);
+    out += s.slice(i, m.index); i = j + 1; re.lastIndex = i;
+  }
+  return { text: out + s.slice(i), files };
+}
 // Strip wikitext down to readable plain text.
 function wikiPlain(s) {
-  return s
-    .replace(/\[\[(?:File|Image):[^\]]*\]\]/gi, '')
+  return takeFiles(s).text
     .replace(/\{\{\s*[^{}|]+\|([^{}|]+)[^{}]*\}\}/g, '$1')   // {{waypoint|X}}, {{Point of interest|X}} -> X
     .replace(/\{\{[^{}]*\}\}/g, '')
     .replace(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, '$1')
@@ -539,9 +556,11 @@ async function addInsightLocations(insights) {
         const sect = gt.split(/\n==[^=]/)[0];
         const w = sect.match(/\{\{\s*waypoint\s*\|([^}|]+)/i);
         if (w) wpName = w[1].trim();
-        d.route = sect.split('\n').map(wikiPlain).filter((l) => l.length > 3)
-          .slice(0, 3).map((l) => (l.length > 320 ? l.slice(0, 317) + '…' : l));
+        d.route = sectionLines(sect);
       }
+      const notes = txt.split(/==\s*Notes\s*==/i)[1];
+      d.notes = notes ? sectionLines(notes.split(/\n==[^=]/)[0]) : [];
+      d.imgs = pageImages(txt);
     }
     // waypoint: the one the wiki route starts from (closest of that name), else the nearest one on the same map
     const named = wps.filter((w) => w.n.toLowerCase() === wpName.toLowerCase());
@@ -553,15 +572,83 @@ async function addInsightLocations(insights) {
     }
     if (wp) { d.wp = wp.n; d.wpLink = wp.l; if (!named.length) d.wpNearest = true; }
   }
+  await addImageURLs(insights);
 }
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+// A wiki section as [depth, text] lines: depth = how many bullets it had (0 = plain paragraph).
+function sectionLines(sect) {
+  return takeFiles(sect.replace(/<gallery[^>]*>[\s\S]*?<\/gallery>/gi, '')).text.split('\n')
+    .map((l) => [(l.match(/^[*#]+/) || [''])[0].length, wikiPlain(l)])
+    .filter(([, t]) => t.length > 3 && !/^\{\{|^\}\}/.test(t));
+}
+// The screenshots / map crops on an insight page: [[File:...]] links, <gallery> lines and infobox images.
+// Icons are left out. At most 4, map first.
+function pageImages(txt) {
+  const got = takeFiles(txt).files;
+  for (const g of txt.match(/<gallery[^>]*>[\s\S]*?<\/gallery>/gi) || [])
+    for (const l of g.split('\n').slice(1, -1)) {
+      const [f, ...cap] = l.replace(/^\s*(?:File|Image)\s*:/i, '').split('|');
+      if (/\.(jpe?g|png|gif|webp)\s*$/i.test(f)) got.push([f.trim(), wikiPlain(cap.join('|'))]);
+    }
+  for (const m of txt.matchAll(/\|\s*(?:image|map)\s*=\s*([^\n|}]+\.(?:jpe?g|png|gif|webp))/gi)) got.push([m[1].trim(), '']);
+  const seen = new Set(), out = [];
+  for (const [f, cap] of got) {
+    const k = f.replace(/_/g, ' ').toLowerCase();
+    if (seen.has(k) || /icon|\.svg$|mastery point|^\s*$/i.test(f)) continue;
+    seen.add(k); out.push({ f: f.replace(/_/g, ' '), cap });
+  }
+  return out.sort((a, b) => /map/i.test(b.f) - /map/i.test(a.f)).slice(0, 4);
+}
+// Turn file names into image URLs (a 640px thumbnail where the wiki makes one), 20 files per request.
+async function addImageURLs(defs) {
+  const files = [...new Set(defs.flatMap((d) => (d.imgs || []).map((i) => i.f)))];
+  const url = {};
+  const batches = []; for (let i = 0; i < files.length; i += 20) batches.push(files.slice(i, i + 20));
+  let n = 0;
+  await pool(batches, 3, async (b) => {
+    try {
+      const j = await wikiJSON(WIKI_API + '?action=query&format=json&formatversion=2&origin=*&prop=imageinfo&iiprop=url&iiurlwidth=640&titles='
+        + encodeURIComponent(b.map((f) => 'File:' + f).join('|')));
+      const alias = {};
+      for (const x of j.query.normalized || []) alias[x.from] = x.to;
+      const byTitle = {};
+      for (const p of j.query.pages || []) if (p.imageinfo) byTitle[p.title] = p.imageinfo[0];
+      for (const f of b) { const ii = byTitle[alias['File:' + f] || 'File:' + f]; if (ii) url[f] = [ii.thumburl || ii.url, ii.url]; }
+    } catch (e) { console.warn('wiki images', e); }
+    status(`Looking up insight screenshots… ${Math.round((++n / batches.length) * 100)}%`);
+  });
+  for (const d of defs) if (d.imgs) d.imgs = d.imgs.filter((i) => url[i.f]).map((i) => ({ ...i, u: url[i.f][0], full: url[i.f][1] }));
+}
+// Images are fetched by the app (the wiki may refuse them inside the window), kept in memory as data URLs.
+const IMG = {};
+function wikiImage(u) {
+  if (!hasNative) return Promise.resolve(u);
+  return IMG[u] || (IMG[u] = nativeAsk({ cmd: 'fetchImage', url: u }).catch((e) => { delete IMG[u]; throw e; }));
+}
+const imgObserver = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    imgObserver.unobserve(e.target);
+    const el = e.target;
+    wikiImage(el.dataset.wimg).then((src) => { el.src = src; el.classList.add('ok'); })
+      .catch(() => { el.closest('.shot').classList.add('failed'); });
+  }
+}, { rootMargin: '300px' });
 
 // ---- mastery list (what points exist) ------------------------------------------------
 // Built once, then kept. Each app start makes ONE request for the achievement ID list;
 // only IDs that weren't there before (a new release) are downloaded and checked.
 function cachedDefs() {
   const c = CACHE['mastery-defs'];
-  return c && c.v === DEFS_VERSION && c.list && c.list.length ? c : null;
+  return c && (c.v === DEFS_VERSION || c.v === 4) && c.list && c.list.length ? c : null;
+}
+// A v4 list is fine to show at once; only its insights need the wiki again (full route + images).
+async function upgradeDefs(c) {
+  if (c.v === DEFS_VERSION) return false;
+  await addInsightLocations(c.list.filter((d) => d.insight));
+  c.v = DEFS_VERSION; saveDefs(c); status('');
+  return true;
 }
 function saveDefs(payload) {
   saveCache('mastery-defs', 'gw2c.defs', payload);
@@ -669,6 +756,7 @@ async function startMastery() {
     mDefs = c.list;
     const p = cachedProgress();
     if (p) { mAcct = p; renderMastery(); } else await refreshProgress();
+    upgradeDefs(c).then((up) => { if (up) { mDefs = c.list; renderMastery(); } }).catch((e) => console.warn('insight upgrade', e));
     checkForNewMastery(c).then((n) => {
       if (n) { mDefs = c.list; renderMastery(); toast(`${n} new mastery point${n > 1 ? 's' : ''} added to the list`); }
     }).catch((e) => console.warn('new-release check', e));
@@ -762,6 +850,7 @@ function renderMastery() {
     return `<div class="group"><h3>${esc(regionName(r))} — ${esc(head)} <span class="muted">(${items.length})</span></h3>` +
       items.map((d) => d.insight ? insightHTML(d) : achHTML(d)).join('') + '</div>';
   }).join('');
+  document.querySelectorAll('#m-list img[data-wimg]').forEach((el) => imgObserver.observe(el));
 }
 
 // map insight = walk/fly to it in the open world; drm = only reachable inside a Dragon Response Mission
@@ -773,9 +862,33 @@ function insightHTML(d) {
   const wpBtn = d.wp ? `<button class="wpchip" data-chat="${esc(d.wpLink)}" title="Copy ${esc(d.wpLink)} — paste into GW2 chat and click it to open the map there${d.wpNearest ? ' (nearest waypoint, the wiki names none)' : ''}">⧉ ${esc(d.wp)}${d.wpNearest ? '*' : ''}</button>` : '';
   return `<div class="mp insight ${d.drm ? 'drm' : ''}"><div class="top"><span class="nm">${esc(spot)}${d.area ? ` <span class="muted">· ${esc(d.area)}</span>` : ''}</span>${wpBtn}</div>
     ${d.wpNearest ? `<div class="wp muted">* nearest waypoint${d.drm ? ' to the mission area' : ''}; the wiki doesn't name one</div>` : ''}
-    ${(d.route || []).length ? `<div class="req">${d.route.map(esc).join('<br>')}</div>` : `<div class="req">${esc(d.req)}</div>`}
-    <div class="links"><a href="#" data-open="${esc(wikiURL(d.wiki || d.name))}">Wiki page (screenshot + route)</a></div></div>`;
+    <div class="ibody">${shotsHTML(d)}<div class="itext">
+      ${(d.route || []).length ? routeHTML(d.route) : `<div class="req">${esc(d.req)}</div>`}
+      ${(d.notes || []).length ? `<div class="inotes"><b>Notes</b>${routeHTML(d.notes)}</div>` : ''}</div></div>
+    <div class="links"><a href="#" data-open="${esc(wikiURL(d.wiki || d.name))}">Wiki page</a></div></div>`;
 }
+// v4 lists kept routes as plain strings; v5 as [depth, text]
+function routeHTML(lines) {
+  return '<div class="route">' + lines.map((l) => (typeof l === 'string' ? [0, l] : l))
+    .map(([dep, t]) => `<div class="rl d${Math.min(dep, 3)}">${esc(t)}</div>`).join('') + '</div>';
+}
+function shotsHTML(d) {
+  const imgs = d.imgs || []; if (!imgs.length) return '';
+  return `<div class="shots">${imgs.map((i, k) => `<figure class="shot ${k ? 'more' : ''}" data-full="${esc(i.full || i.u)}" data-cap="${esc(i.cap || i.f)}" title="${esc(i.cap || i.f)} — click to enlarge">
+    <img alt="${esc(i.cap || i.f)}" data-wimg="${esc(i.u)}"><figcaption>${esc(i.cap || i.f.replace(/\.\w+$/, ''))}</figcaption></figure>`).join('')}</div>`;
+}
+// click a screenshot: show it big inside the window
+document.addEventListener('click', (e) => {
+  const f = e.target.closest('.shot'); const box = $('#lightbox');
+  if (f && !f.classList.contains('failed')) {
+    const img = box.querySelector('img'); img.removeAttribute('src');
+    box.querySelector('p').textContent = f.dataset.cap;
+    const small = f.querySelector('img').src; if (small) img.src = small;
+    wikiImage(f.dataset.full).then((src) => { img.src = src; }).catch(() => {});
+    box.classList.remove('hidden');
+  } else if (e.target.closest('#lightbox')) box.classList.add('hidden');
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#lightbox').classList.add('hidden'); });
 
 function achHTML(d) {
   const a = mAcct.ach[d.id];
@@ -785,6 +898,78 @@ function achHTML(d) {
     ${d.req ? `<div class="req">${esc(d.req)}</div>` : ''}
     <div class="links"><a href="#" data-open="${esc(wikiURL(d.name))}">Where / how (wiki)</a>
     <a href="#" data-open="${esc('https://gw2efficiency.com/account/achievements?filter.search=' + encodeURIComponent(d.name))}">gw2efficiency</a></div></div>`;
+}
+
+// ================================================================= UPDATES
+// The native shell checks this repository's GitHub releases. A newer one is downloaded,
+// checked against its SHA-256 and installed in place (unless auto-install is off); then a
+// bar offers a restart. A copy that can't update itself (run from source) only shows a link.
+const UPD_EVERY = 12 * 36e5;
+S.autoUpdate = S.autoUpdate !== false;
+let updBusy = false;
+const verParts = (v) => String(v || '').split(/[.-]/).slice(0, 3).map((x) => parseInt(x, 10) || 0);
+function newerVersion(a, b) {   // a > b ?
+  const x = verParts(a), y = verParts(b);
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+  return false;
+}
+function updateBar(html) {
+  const el = $('#update-bar');
+  el.innerHTML = html || ''; el.classList.toggle('hidden', !html);
+}
+function showUpdate(rel, state, err) {
+  const notes = rel.url ? ` <a href="#" data-open="${esc(rel.url)}">What's new</a>` : '';
+  const auto = BOOT.updatable ? ` <button class="link small" data-upd="toggle">${S.autoUpdate ? 'Turn off auto-install' : 'Install updates automatically'}</button>` : '';
+  if (state === 'installed') updateBar(`⬆️ <b>Updated to ${esc(rel.version)}</b>.${notes} <button data-upd="restart">Restart now</button>`);
+  else if (state === 'installing') updateBar(`⬆️ Installing ${esc(rel.version)}…`);
+  else if (!BOOT.updatable) updateBar(`⬆️ <b>${esc(rel.version)} is out</b> (you have ${esc(BOOT.version)}).${notes}${rel.url ? ` <a href="#" data-open="${esc(rel.url)}">Download</a>` : ''} <button class="link small" data-upd="later">Later</button>`);
+  else updateBar(`⬆️ <b>${esc(rel.version)} is out</b> (you have ${esc(BOOT.version)}).${notes} <button data-upd="install">Install</button> <button class="link small" data-upd="later">Later</button>${auto}`
+    + (err ? `<div class="small bad">Couldn't install: ${esc(err)}</div>` : ''));
+}
+let lastRel = null;
+async function checkUpdate(manual) {
+  if (!hasNative || !BOOT.version || updBusy) return;
+  if (!manual && Date.now() - (S.updChecked || 0) < UPD_EVERY) return;
+  updBusy = true;
+  try {
+    const rel = JSON.parse(await nativeAsk({ cmd: 'checkUpdate' }));
+    S.updChecked = Date.now(); store.save();
+    lastRel = rel;
+    if (!rel.version || !newerVersion(rel.version, BOOT.version)) { if (manual) toast(`You have the latest version (${BOOT.version})`); return; }
+    if (S.updInstalled === rel.version) { showUpdate(rel, 'installed'); return; }
+    if (!manual && S.updSkip === rel.version) return;
+    if (BOOT.updatable && S.autoUpdate && rel.asset) { updBusy = false; await installUpdate(rel); return; }
+    showUpdate(rel);
+  } catch (e) {
+    if (manual) toast("Couldn't check for updates: " + e.message);
+  } finally { updBusy = false; }
+}
+async function installUpdate(rel) {
+  if (updBusy) return; updBusy = true;
+  showUpdate(rel, 'installing');
+  try {
+    await nativeAsk({ cmd: 'installUpdate', version: rel.version });
+    S.updInstalled = rel.version; store.save();
+    showUpdate(rel, 'installed');
+    notify('Tyrian Sidecar updated', `Version ${rel.version} is installed. Restart the app to use it.`);
+  } catch (e) {
+    showUpdate(rel, null, e.message || String(e));
+  } finally { updBusy = false; }
+}
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-upd]'); if (!b || !lastRel) return;
+  const a = b.dataset.upd;
+  if (a === 'install') installUpdate(lastRel);
+  else if (a === 'restart') native('restart');
+  else if (a === 'later') { S.updSkip = lastRel.version; store.save(); updateBar(''); }
+  else if (a === 'toggle') { S.autoUpdate = !S.autoUpdate; store.save(); showUpdate(lastRel); }
+});
+if (BOOT.version) {
+  $('#ver').textContent = 'v' + BOOT.version; $('#ver').classList.remove('hidden');
+  $('#ver').addEventListener('click', () => checkUpdate(true));
+  if (S.updInstalled && !newerVersion(S.updInstalled, BOOT.version)) { delete S.updInstalled; store.save(); }   // restarted into it
+  setTimeout(() => checkUpdate(false), 20000);          // after startup, so it never slows the first paint
+  setInterval(() => { if (!document.hidden) checkUpdate(false); }, 60 * 6e4);
 }
 
 // ---------------------------------------------------------------- start

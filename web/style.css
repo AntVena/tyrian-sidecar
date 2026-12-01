@@ -181,7 +181,7 @@ ul.events li.soon .cd { color: var(--accent); }
 .ordsum .copyable { color: var(--accent); }
 
 /* trading post cards */
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(195px, 1fr)); gap: 6px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px; }
 .tcard { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px;
   padding: 6px 8px; cursor: pointer; font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
 .tcard.steady { border-left-color: #4a86e8; }
@@ -271,3 +271,89 @@ ul.events li.empty { display: block; }
 .tag { font-size: 10px; font-weight: 600; padding: 0 5px; border-radius: 8px; }
 .tag.ok { background: color-mix(in srgb, var(--good) 22%, var(--panel)); color: #a8e3ab; }
 .tag.bad { background: color-mix(in srgb, #e07a5f 25%, var(--panel)); color: #ffb3a0; }
+/* Trading Post: All / Seasonal / Steady tabs, festivals as one scrolling row of subtabs */
+.ftabs { display: flex; gap: 3px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.ftabs button { font-size: 12px; padding: 4px 11px; border-radius: 6px 6px 0 0; background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-bottom: 0; margin-bottom: -1px; }
+.ftabs button:hover, .fsub button:hover { color: var(--text); }
+.ftabs button.on { color: var(--text); border-color: var(--accent); background: var(--bg); border-bottom: 1px solid var(--bg); }
+.fsub { display: flex; gap: 4px; overflow-x: auto; white-space: nowrap; padding: 0 0 6px; margin: -2px 0 6px; scrollbar-width: thin; }
+.fsub button { flex: none; font-size: 11px; padding: 2px 9px; border-radius: 10px; background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); }
+.fsub button.on { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
+.fsub button.live { border-color: var(--good); }
+.fsub button.empty { opacity: .5; }
+.ftabs .n, .fsub .n { display: inline-block; min-width: 14px; padding: 0 4px; margin-left: 2px; border-radius: 8px; background: var(--panel-2); font-size: 10px; color: var(--text); }
+.ftabs .when, .fsub .when { font-size: 10px; color: var(--muted); }
+.fsub button.live .when, .ftabs .when { color: var(--good); font-weight: 600; }
+#tp.sell-view .fsub { margin-top: 0; }
+/* seasonal idea cards: buy vs sell, balanced by the sell rate */
+.cards .tcard.big { grid-column: span 2; padding: 8px 10px; }
+@media (max-width: 460px) { .cards .tcard.big { grid-column: auto; } }
+.tcard.big .ch .roi { color: var(--good); font-weight: 700; font-size: 12px; margin-left: auto; }
+.tcard.big .sides { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; margin: 6px 0 4px; font-size: 11.5px; }
+.tcard.big .side { background: var(--panel-2); border-radius: 5px; padding: 5px 7px; min-width: 0; }
+.tcard.big .side > .sh, .tcard.big .side > .big { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tcard.big .sh { font-size: 11px; }
+.tcard.big .side .big { font-size: 17px; font-weight: 700; margin: 1px 0; }
+.tcard.big .arrow { align-self: center; color: var(--muted); }
+.bal .bar { position: relative; height: 8px; background: var(--panel-2); border-radius: 4px; margin: 3px 0; overflow: hidden; }
+.bal .bar i { position: absolute; top: 0; bottom: 0; left: 0; }
+.bal .cansell { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+.bal .canbuy { top: 3px !important; bottom: 3px !important; background: var(--good); opacity: .8; }
+.bal .buf { width: 2px; background: #e05a4f; }
+.bal .qty { width: 3px; background: var(--text); }
+.tcard.big .bal .small { white-space: normal; }
+.festhead { background: var(--panel); border-left: 3px solid var(--accent); border-radius: 4px; padding: 5px 9px; margin-bottom: 8px; }
+/* Mastery insights: full route next to the wiki screenshot / map crop */
+.mp .ibody { display: flex; gap: 10px; margin-top: 4px; align-items: flex-start; }
+.mp .itext { flex: 1; min-width: 0; }
+.mp .route { font-size: 12px; color: var(--text); line-height: 1.4; }
+.mp .route .rl { margin: 1px 0; }
+.mp .route .d1 { padding-left: 10px; text-indent: -8px; }
+.mp .route .d1::before { content: '• '; color: var(--accent); }
+.mp .route .d2 { padding-left: 22px; text-indent: -8px; color: var(--muted); }
+.mp .route .d2::before { content: '◦ '; }
+.mp .route .d3 { padding-left: 34px; color: var(--muted); }
+.mp .inotes { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.mp .inotes .route { color: var(--muted); }
+.shots { flex: 0 0 200px; display: flex; flex-wrap: wrap; gap: 4px; }
+.shot { margin: 0; cursor: zoom-in; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
+.shot img { display: block; width: 100%; min-height: 60px; object-fit: cover; opacity: 0; transition: opacity .2s; }
+.shot img.ok { opacity: 1; min-height: 0; }
+.shot figcaption { font-size: 10px; color: var(--muted); padding: 2px 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shot { width: 100%; }
+.shot.more { width: calc((100% - 8px) / 3); }
+.shot.more img { height: 40px; min-height: 0; }
+.shot.more figcaption { display: none; }
+.shot.failed { display: none; }
+@media (max-width: 520px) { .mp .ibody { flex-direction: column-reverse; } .shots { flex-basis: auto; width: 100%; } }
+.lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); z-index: 50; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; padding: 16px; cursor: zoom-out; }
+.lightbox img { max-width: 100%; max-height: calc(100% - 40px); object-fit: contain; border-radius: 4px; }
+.lightbox p { color: #ddd; font-size: 12px; margin: 6px 0 0; text-align: center; }
+.lightbox.hidden { display: none; }
+.seasontot { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; padding: 6px 10px; margin-bottom: 8px;
+  display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; }
+.seasontot .tl { width: 100%; color: var(--muted); }
+.seasontot b { font-size: 14px; }
+.seasontot:empty { display: none; }
+.tcard.big .cp.totals { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 12px; }
+.tcard.big .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 6px 0 2px; }
+.tcard.big .stat { background: var(--bg); border-radius: 5px; padding: 3px 8px; min-width: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.tcard.big .stat > span { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.tcard.big .stat > b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tcard.big .stat.pg > b { color: var(--good); }
+/* "You" strip on seasonal cards: position vs the stop point, and what to do */
+.tcard.big .mine { background: var(--bg); border: 1px solid var(--line); border-radius: 5px; padding: 4px 8px; margin: 4px 0; font-size: 11.5px; }
+.tcard.big .mine .mh b { font-size: 13px; }
+.mbar { height: 4px; background: var(--panel-2); border-radius: 2px; margin: 3px 0; overflow: hidden; }
+.mbar i { display: block; height: 100%; background: var(--good); }
+.mbar.over i { background: #e07a5f; }
+.macts { display: flex; flex-wrap: wrap; gap: 3px; }
+.ocard summary .go { margin-left: auto; font-size: 11px; white-space: nowrap; }
+button.help { padding: 2px 9px; font-weight: 700; }
+button.help.on { border-color: var(--accent); color: var(--accent); }
+button.link.ver { font-size: 10.5px; color: var(--muted); padding: 0 4px; text-decoration: none; }
+button.link.ver:hover { color: var(--accent); }
+.update-bar { background: color-mix(in srgb, var(--accent) 14%, var(--panel)); border-bottom: 1px solid var(--accent); padding: 6px 12px; font-size: 12px; }
+.update-bar button:not(.link) { padding: 2px 10px; margin-left: 4px; }
+.update-bar .bad { color: #ffb3a0; margin-top: 2px; }

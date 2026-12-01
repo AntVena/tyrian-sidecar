@@ -4,6 +4,7 @@
 // opening links in the default browser, settings/cache files, and a live refresh of the
 // GW2 Wiki event-timer schedule (fetched natively, so no CORS issues).
 import AppKit
+import CryptoKit
 import WebKit
 
 let supportDir: URL = {
@@ -37,11 +38,101 @@ func jsString(_ s: String) -> String {
     return String(arr.dropFirst().dropLast())
 }
 
+// ---- updates from this repository's GitHub releases ----------------------------------------
+let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+let updateRepo = "AntVena/tyrian-sidecar"
+let macAsset = "Tyrian-Sidecar-macOS.zip"
+/// A release build in a folder we can write to (e.g. /Applications for an admin user) updates itself.
+var appUpdatable: Bool {
+    !appVersion.isEmpty && appVersion != "dev"
+        && FileManager.default.isWritableFile(atPath: Bundle.main.bundleURL.deletingLastPathComponent().path)
+}
+
+enum Updater {
+    struct Release { let version: String; let url: String; let notes: String; let asset: URL?; let sums: URL? }
+
+    static func get(_ u: URL, limit: Int, _ done: @escaping (Data?, String?) -> Void) {
+        var req = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 120)
+        req.setValue("TyrianSidecar/1.0 (personal macOS app)", forHTTPHeaderField: "User-Agent")
+        URLSession.shared.dataTask(with: req) { data, resp, err in
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            if code == 200, let data, data.count <= limit { done(data, nil) }
+            else { done(nil, err?.localizedDescription ?? "HTTP \(code)") }
+        }.resume()
+    }
+
+    static func latest(_ done: @escaping (Release?, String?) -> Void) {
+        get(URL(string: "https://api.github.com/repos/\(updateRepo)/releases/latest")!, limit: 5_000_000) { data, err in
+            guard let data, let j = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
+                done(nil, err ?? "bad reply"); return
+            }
+            var assets: [String: URL] = [:]
+            for a in j["assets"] as? [[String: Any]] ?? [] {
+                if let n = a["name"] as? String, let s = a["browser_download_url"] as? String, let u = URL(string: s) { assets[n] = u }
+            }
+            let tag = j["tag_name"] as? String ?? ""
+            done(Release(version: tag.hasPrefix("v") ? String(tag.dropFirst()) : tag, url: j["html_url"] as? String ?? "",
+                         notes: String((j["body"] as? String ?? "").prefix(4000)), asset: assets[macAsset], sums: assets["SHA256SUMS"]), nil)
+        }
+    }
+
+    /// Only this repository's release downloads.
+    static func isReleaseDownload(_ u: URL?) -> Bool {
+        guard let u, u.scheme == "https", u.host == "github.com" else { return false }
+        return u.path.hasPrefix("/\(updateRepo)/releases/download/")
+    }
+
+    /// Download the macOS zip, check it against SHA256SUMS, unpack it and swap it in for this app.
+    static func install(want: String?, _ done: @escaping (String?, String?) -> Void) {
+        guard appUpdatable else { done(nil, "This copy can't update itself (its folder isn't writable)."); return }
+        latest { rel, err in
+            guard let rel else { done(nil, err); return }
+            if let want, !want.isEmpty, rel.version != want { done(nil, "the latest release is \(rel.version), not \(want)"); return }
+            guard isReleaseDownload(rel.asset), isReleaseDownload(rel.sums), let asset = rel.asset, let sums = rel.sums else {
+                done(nil, "the release has no macOS download"); return
+            }
+            get(sums, limit: 100_000) { sd, err in
+                guard let sd, let text = String(data: sd, encoding: .utf8) else { done(nil, err ?? "no checksums"); return }
+                let expect = text.split(separator: "\n")
+                    .map { $0.split(separator: " ", omittingEmptySubsequences: true).map(String.init) }
+                    .first(where: { $0.last == macAsset })?.first?.lowercased()
+                get(asset, limit: 200_000_000) { data, err in
+                    guard let data else { done(nil, err ?? "download failed"); return }
+                    let hex = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+                    guard let expect, hex == expect else { done(nil, "the download doesn't match its checksum"); return }
+                    let fm = FileManager.default
+                    let tmp = fm.temporaryDirectory.appendingPathComponent("tyrian-sidecar-update-\(UUID().uuidString)")
+                    defer { try? fm.removeItem(at: tmp) }
+                    do {
+                        try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+                        let zipURL = tmp.appendingPathComponent(macAsset), out = tmp.appendingPathComponent("x")
+                        try data.write(to: zipURL)
+                        let p = Process()
+                        p.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+                        p.arguments = ["-x", "-k", zipURL.path, out.path]
+                        try p.run(); p.waitUntilExit()
+                        let newApp = out.appendingPathComponent("Tyrian Sidecar.app")
+                        guard p.terminationStatus == 0,
+                              fm.fileExists(atPath: newApp.appendingPathComponent("Contents/MacOS/TyrianSidecar").path) else {
+                            done(nil, "couldn't unpack the update"); return
+                        }
+                        _ = try fm.replaceItemAt(Bundle.main.bundleURL, withItemAt: newApp)
+                        done(rel.version, nil)
+                    } catch { done(nil, error.localizedDescription) }
+                }
+            }
+        }
+    }
+}
+
 /// JS: `await window.webkit.messageHandlers.gw2ask.postMessage({cmd, ...})` -> text.
 ///   {cmd: "readCache", name}  a cache file's text ("" if missing). Big caches are read when a tab
 ///                             needs them instead of being injected at startup.
 ///   {cmd: "fetch", url}       the wiki blocks cross-site browser requests, so the app fetches for
 ///                             the page. Only GW2 wiki / API URLs are allowed.
+///   {cmd: "fetchImage", url}  a wiki image as a data: URL (insight screenshots).
+///   {cmd: "checkUpdate"}      the latest GitHub release: {version, url, notes, asset}.
+///   {cmd: "installUpdate", version}  download, verify and install it; restart with {cmd: "restart"}.
 final class NativeAsk: NSObject, WKScriptMessageHandlerWithReply {
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
@@ -52,9 +143,42 @@ final class NativeAsk: NSObject, WKScriptMessageHandlerWithReply {
             }
             replyHandler(readText(supportDir.appendingPathComponent(name + ".json")) ?? "", nil); return
         }
+        if let cmd = b["cmd"] as? String, cmd == "checkUpdate" || cmd == "installUpdate" {
+            let reply: (Any?, String?) -> Void = { t, e in DispatchQueue.main.async { replyHandler(t, e) } }
+            let json: ([String: Any]) -> String? = { o in
+                (try? JSONSerialization.data(withJSONObject: o)).flatMap { String(data: $0, encoding: .utf8) }
+            }
+            if cmd == "checkUpdate" {
+                Updater.latest { rel, err in
+                    guard let rel else { reply(nil, err); return }
+                    reply(json(["version": rel.version, "url": rel.url, "notes": rel.notes, "asset": rel.asset != nil]), nil)
+                }
+            } else {
+                Updater.install(want: b["version"] as? String) { v, err in
+                    if let v { reply(json(["version": v]), nil) } else { reply(nil, err ?? "update failed") }
+                }
+            }
+            return
+        }
         guard let s = b["url"] as? String, let u = URL(string: s),
               u.scheme == "https", ["wiki.guildwars2.com", "api.guildwars2.com"].contains(u.host ?? "") else {
             replyHandler(nil, "URL not allowed"); return
+        }
+        if b["cmd"] as? String == "fetchImage" {
+            // wiki screenshots for insights, returned as a data: URL (images only, up to 5 MB)
+            guard u.host == "wiki.guildwars2.com" else { replyHandler(nil, "URL not allowed"); return }
+            var req = URLRequest(url: u, timeoutInterval: 30)
+            req.setValue("TyrianSidecar/1.0 (personal macOS app)", forHTTPHeaderField: "User-Agent")
+            URLSession.shared.dataTask(with: req) { data, resp, err in
+                let http = resp as? HTTPURLResponse
+                let type = (http?.mimeType ?? "").lowercased()
+                DispatchQueue.main.async {
+                    if http?.statusCode == 200, type.hasPrefix("image/"), let data, data.count <= 5_000_000 {
+                        replyHandler("data:\(type);base64,\(data.base64EncodedString())", nil)
+                    } else { replyHandler(nil, err?.localizedDescription ?? "not an image") }
+                }
+            }.resume()
+            return
         }
         var req = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         req.setValue("TyrianSidecar/1.0 (personal macOS app)", forHTTPHeaderField: "User-Agent")
@@ -93,6 +217,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
           settings: JSON.parse(\(jsString(settings))),
           eventData: JSON.parse(\(jsString(eventsJSON))),
           eventSource: \(jsString(eventSource)),
+          version: \(jsString(appVersion)),
+          updatable: \(appUpdatable ? "true" : "false"),
           waypoints: (function(){ try { return JSON.parse(\(jsString(waypoints))); } catch(e) { return null; } })()
         };
         """
@@ -168,6 +294,13 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             if let s = b["url"] as? String, let u = URL(string: s), u.scheme == "https" { NSWorkspace.shared.open(u) }
         case "notify":
             notify(title: b["title"] as? String ?? "GW2", body: b["body"] as? String ?? "")
+        case "restart":
+            // start the (updated) app again once this one has quit
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
+            try? p.run()
+            NSApp.terminate(nil)
         default: break
         }
     }

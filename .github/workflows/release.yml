@@ -1,0 +1,71 @@
+# Publishes a GitHub Release when VERSION changes on main (or when run by hand).
+# The apps check the latest release and update themselves from its files:
+#   Tyrian-Sidecar-macOS.zip      the .app (ad-hoc signed)
+#   tyrian-sidecar-linux.tar.gz   tyrian-sidecar/{VERSION,web,data,linux,...}; run linux/install.sh
+#   SHA256SUMS                    checked by the app before installing
+name: Release
+on:
+  push:
+    branches: [main]
+    paths: [VERSION]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: release
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      exists: ${{ steps.v.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(tr -d ' \n' < VERSION)
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "VERSION must look like 1.2.3, got '$v'"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "v$v is already released; nothing to do."; echo "exists=true" >> "$GITHUB_OUTPUT"
+          else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+  macos:
+    needs: check
+    if: needs.check.outputs.exists != 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: ./macos/build.sh --no-install
+      - run: ditto -c -k --keepParent "build/Tyrian Sidecar.app" Tyrian-Sidecar-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: Tyrian-Sidecar-macOS.zip }
+  linux:
+    needs: check
+    if: needs.check.outputs.exists != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          mkdir -p out/tyrian-sidecar
+          cp -R VERSION LICENSE README.md web data linux out/tyrian-sidecar/
+          tar -C out -czf tyrian-sidecar-linux.tar.gz tyrian-sidecar
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: tyrian-sidecar-linux.tar.gz }
+  release:
+    needs: [check, macos, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Publish v${{ needs.check.outputs.version }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.check.outputs.version }}
+        run: |
+          cd dist
+          sha256sum Tyrian-Sidecar-macOS.zip tyrian-sidecar-linux.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Tyrian Sidecar $V" --generate-notes \
+            Tyrian-Sidecar-macOS.zip tyrian-sidecar-linux.tar.gz SHA256SUMS

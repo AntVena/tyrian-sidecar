@@ -6,12 +6,13 @@
 set -e
 cd "${0:A:h}/.."
 APP="build/Tyrian Sidecar.app"
+VER=$(tr -d ' \n' < VERSION 2>/dev/null || true); VER=${VER:-dev}
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/web"
 swiftc -O -o "$APP/Contents/MacOS/TyrianSidecar" macos/main.swift -framework AppKit -framework WebKit
 cp web/index.html web/app.js web/tp.js web/style.css "$APP/Contents/Resources/web/"
 cp data/wiki-events.json "$APP/Contents/Resources/web/wiki-events.json"
 cp "/Applications/Guild Wars 2.app/Contents/Resources/gw2.icns" "$APP/Contents/Resources/gw2.icns" 2>/dev/null || true
-cat > "$APP/Contents/Info.plist" <<'EOF'
+cat > "$APP/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -19,8 +20,8 @@ cat > "$APP/Contents/Info.plist" <<'EOF'
   <key>CFBundleName</key><string>Tyrian Sidecar</string>
   <key>CFBundleDisplayName</key><string>Tyrian Sidecar</string>
   <key>CFBundleIdentifier</key><string>local.tyriansidecar.app</string>
-  <key>CFBundleVersion</key><string>1.0</string>
-  <key>CFBundleShortVersionString</key><string>1.0</string>
+  <key>CFBundleVersion</key><string>$VER</string>
+  <key>CFBundleShortVersionString</key><string>$VER</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>TyrianSidecar</string>
   <key>CFBundleIconFile</key><string>gw2</string>

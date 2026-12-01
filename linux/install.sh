@@ -24,6 +24,7 @@ rm -rf "$DATA/gw2-companion" "$HOME/.local/bin/gw2-companion" "$DATA/application
 mkdir -p "$DEST" "$HOME/.local/bin" "$DATA/applications"
 rm -rf "$DEST/web" "$DEST/data" "$DEST/linux"
 cp -R "$ROOT/web" "$ROOT/data" "$ROOT/linux" "$DEST/"
+cp "$ROOT/VERSION" "$DEST/VERSION" 2>/dev/null || true
 chmod +x "$DEST/linux/tyrian-sidecar.py"
 ln -sf "$DEST/linux/tyrian-sidecar.py" "$HOME/.local/bin/tyrian-sidecar"
 cat > "$DATA/applications/tyrian-sidecar.desktop" <<DESKTOP

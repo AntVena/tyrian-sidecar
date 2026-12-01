@@ -271,3 +271,42 @@ ul.events li.empty { display: block; }
 .tag { font-size: 10px; font-weight: 600; padding: 0 5px; border-radius: 8px; }
 .tag.ok { background: color-mix(in srgb, var(--good) 22%, var(--panel)); color: #a8e3ab; }
 .tag.bad { background: color-mix(in srgb, #e07a5f 25%, var(--panel)); color: #ffb3a0; }
+/* Trading Post festival tabs (soonest first) */
+.ftabs { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 8px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+.ftabs button { font-size: 11.5px; padding: 3px 9px; border-radius: 6px 6px 0 0; background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-bottom: 0; }
+.ftabs button:hover { color: var(--text); }
+.ftabs button.on { color: var(--text); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
+.ftabs button.live { border-top: 2px solid var(--good); }
+.ftabs button.empty { opacity: .5; }
+.ftabs .n { display: inline-block; min-width: 14px; padding: 0 4px; margin-left: 2px; border-radius: 8px; background: var(--panel-2); font-size: 10px; color: var(--text); }
+.ftabs .when { font-size: 10px; color: var(--muted); }
+.ftabs button.live .when { color: var(--good); font-weight: 600; }
+.festhead { background: var(--panel); border-left: 3px solid var(--accent); border-radius: 4px; padding: 5px 9px; margin-bottom: 8px; }
+/* Mastery insights: full route next to the wiki screenshot / map crop */
+.mp .ibody { display: flex; gap: 10px; margin-top: 4px; align-items: flex-start; }
+.mp .itext { flex: 1; min-width: 0; }
+.mp .route { font-size: 12px; color: var(--text); line-height: 1.4; }
+.mp .route .rl { margin: 1px 0; }
+.mp .route .d1 { padding-left: 10px; text-indent: -8px; }
+.mp .route .d1::before { content: '• '; color: var(--accent); }
+.mp .route .d2 { padding-left: 22px; text-indent: -8px; color: var(--muted); }
+.mp .route .d2::before { content: '◦ '; }
+.mp .route .d3 { padding-left: 34px; color: var(--muted); }
+.mp .inotes { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.mp .inotes .route { color: var(--muted); }
+.shots { flex: 0 0 200px; display: flex; flex-wrap: wrap; gap: 4px; }
+.shot { margin: 0; cursor: zoom-in; background: var(--panel-2); border-radius: 4px; overflow: hidden; }
+.shot img { display: block; width: 100%; min-height: 60px; object-fit: cover; opacity: 0; transition: opacity .2s; }
+.shot img.ok { opacity: 1; min-height: 0; }
+.shot figcaption { font-size: 10px; color: var(--muted); padding: 2px 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.shot { width: 100%; }
+.shot.more { width: calc((100% - 8px) / 3); }
+.shot.more img { height: 40px; min-height: 0; }
+.shot.more figcaption { display: none; }
+.shot.failed { display: none; }
+@media (max-width: 520px) { .mp .ibody { flex-direction: column-reverse; } .shots { flex-basis: auto; width: 100%; } }
+.lightbox { position: fixed; inset: 0; background: rgba(0,0,0,.85); z-index: 50; display: flex; flex-direction: column;
+  align-items: center; justify-content: center; padding: 16px; cursor: zoom-out; }
+.lightbox img { max-width: 100%; max-height: calc(100% - 40px); object-fit: contain; border-radius: 4px; }
+.lightbox p { color: #ddd; font-size: 12px; margin: 6px 0 0; text-align: center; }
+.lightbox.hidden { display: none; }

@@ -9,6 +9,7 @@ files, a native fetch for the GW2 wiki/API, and a live refresh of the wiki event
 Needs GTK 3 + WebKitGTK through PyGObject, e.g. on Debian/Ubuntu:
     sudo apt install python3-gi gir1.2-webkit2-4.1
 """
+import base64
 import json
 import os
 import re
@@ -292,6 +293,8 @@ class Sidecar(Gtk.Application):
                 self.reply(req_id, read_text(os.path.join(SUPPORT, name + ".json")) or "")
         elif req.get("cmd") == "fetch":
             self.native_fetch(req_id, req.get("url"))
+        elif req.get("cmd") == "fetchImage":
+            self.native_fetch_image(req_id, req.get("url"))
         else:
             self.reply(req_id, None, "unknown request")
 
@@ -307,6 +310,29 @@ class Sidecar(Gtk.Application):
                 text, err = http_get(url), None
             except Exception as e:  # noqa: BLE001 — any network error goes back to the page
                 text, err = None, str(e)
+            GLib.idle_add(lambda: self.reply(req_id, text, err) and False)
+        threading.Thread(target=work, daemon=True).start()
+
+    def native_fetch_image(self, req_id, url):
+        """A wiki image (insight screenshots), returned as a data: URL. Images only, up to 5 MB."""
+        u = urllib.parse.urlparse(url if isinstance(url, str) else "")
+        if u.scheme != "https" or u.hostname != "wiki.guildwars2.com":
+            self.reply(req_id, None, "URL not allowed")
+            return
+
+        def work():
+            text, err = None, None
+            try:
+                req = urllib.request.Request(url, headers={"User-Agent": UA})
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    ctype = (r.headers.get("Content-Type") or "").split(";")[0].strip()
+                    data = r.read(5_000_001)
+                if not ctype.startswith("image/") or len(data) > 5_000_000:
+                    err = "not an image"
+                else:
+                    text = "data:%s;base64,%s" % (ctype, base64.b64encode(data).decode("ascii"))
+            except Exception as e:  # noqa: BLE001
+                err = str(e)
             GLib.idle_add(lambda: self.reply(req_id, text, err) and False)
         threading.Thread(target=work, daemon=True).start()
 

@@ -42,6 +42,7 @@ func jsString(_ s: String) -> String {
 ///                             needs them instead of being injected at startup.
 ///   {cmd: "fetch", url}       the wiki blocks cross-site browser requests, so the app fetches for
 ///                             the page. Only GW2 wiki / API URLs are allowed.
+///   {cmd: "fetchImage", url}  a wiki image as a data: URL (insight screenshots).
 final class NativeAsk: NSObject, WKScriptMessageHandlerWithReply {
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
@@ -55,6 +56,22 @@ final class NativeAsk: NSObject, WKScriptMessageHandlerWithReply {
         guard let s = b["url"] as? String, let u = URL(string: s),
               u.scheme == "https", ["wiki.guildwars2.com", "api.guildwars2.com"].contains(u.host ?? "") else {
             replyHandler(nil, "URL not allowed"); return
+        }
+        if b["cmd"] as? String == "fetchImage" {
+            // wiki screenshots for insights, returned as a data: URL (images only, up to 5 MB)
+            guard u.host == "wiki.guildwars2.com" else { replyHandler(nil, "URL not allowed"); return }
+            var req = URLRequest(url: u, timeoutInterval: 30)
+            req.setValue("TyrianSidecar/1.0 (personal macOS app)", forHTTPHeaderField: "User-Agent")
+            URLSession.shared.dataTask(with: req) { data, resp, err in
+                let http = resp as? HTTPURLResponse
+                let type = (http?.mimeType ?? "").lowercased()
+                DispatchQueue.main.async {
+                    if http?.statusCode == 200, type.hasPrefix("image/"), let data, data.count <= 5_000_000 {
+                        replyHandler("data:\(type);base64,\(data.base64EncodedString())", nil)
+                    } else { replyHandler(nil, err?.localizedDescription ?? "not an image") }
+                }
+            }.resume()
+            return
         }
         var req = URLRequest(url: u, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         req.setValue("TyrianSidecar/1.0 (personal macOS app)", forHTTPHeaderField: "User-Agent")

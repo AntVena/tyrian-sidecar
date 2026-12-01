@@ -24,7 +24,6 @@
     return Array.from({ length: WEEKS }, (_, i) => new Date((latest - 7 * i) * DAY).toISOString().slice(0, 10));
   }
 
-  const TP_KINDS = [['season', '📅 Seasonal'], ['steady', '🔁 Steady flips']];
   const FESTIVALS = [   // [name, emoji, from MM-DD, to MM-DD] by when prices peaked
     ['Wintersday', '🎄', '11-28', '01-12'], ['Lunar New Year', '🧧', '01-20', '02-25'],
     ['Super Adventure Festival', '🍄', '03-20', '04-30'], ['Dragon Bash', '🐉', '06-01', '07-15'],
@@ -34,6 +33,18 @@
     for (const [n, e, a, b] of FESTIVALS) if (a <= b ? md >= a && md <= b : md >= a || md <= b) return { n, e };
     return null;
   }
+  // Days until a festival's price window opens (0 while it's open), for ordering the tabs.
+  function festDays([, , a, b]) {
+    const now = new Date(), y = now.getFullYear(), md = now.toISOString().slice(5, 10);
+    if (a <= b ? md >= a && md <= b : md >= a || md <= b) return 0;
+    let start = new Date(`${y}-${a}T00:00:00Z`); if (start < now) start = new Date(`${y + 1}-${a}T00:00:00Z`);
+    return Math.ceil((start - now) / DAY);
+  }
+  const festRange = ([, , a, b]) => [a, b].map((md) => new Date(`2000-${md}T00:00:00Z`)
+    .toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })).join('–');
+  const festWhen = (d) => (d === 0 ? 'now' : d <= 13 ? `in ${d}d` : d <= 62 ? `in ${Math.round(d / 7)} wk` : `in ${Math.round(d / 30.4)} mo`);
+  // The tab a seasonal idea belongs to: its festival, or '-' (rises outside any festival).
+  const tabOf = (o) => (o.kind === 'steady' ? 'steady' : o.fest ? o.fest.n : '-');
 
   // ---- data -------------------------------------------------------------------------
   // Two caches, loaded when the tab first opens: the price history (big, rewritten only after
@@ -454,24 +465,17 @@
     if (!D) return;
     const H = +S.tpHold;
     const q = $('#tp-search').value.trim().toLowerCase(), regOnly = $('#tp-regular').checked;
-    const kinds = S.tpKindSel, wantSeason = !kinds.length || kinds.includes('season');
-    // a season filter is about seasonal items, so it hides flips unless "Steady flips" is picked too
-    const wantSteady = kinds.length ? kinds.includes('steady') : !S.tpFestSel.length;
-    $('#tp').classList.toggle('steady-only', !wantSeason);
     const all = analyse(H);
-    // season chips from what's present
-    const fests = new Set(all.map((o) => (o.fest ? o.fest.n : '-')));
-    const fs = S.tpFestSel.filter((n) => fests.has(n));
-    const chip = (k, label, sel, attr) => `<button class="tchip ${sel.includes(k) ? 'on' : ''} ${sel.length && !sel.includes(k) ? 'off' : ''}" ${attr}="${esc(k)}" title="Click to add/remove; none selected shows all">${label}</button>`;
-    $('#tp-kinds').innerHTML = TP_KINDS.map(([k, l]) => chip(k, l, kinds, 'data-tpkind')).join('')
-      + (kinds.length ? ' <button class="link small" data-tpkind-clear>show all</button>' : '');
-    $('#tp-fests').innerHTML = FESTIVALS.filter(([n]) => fests.has(n)).map(([n, e]) => chip(n, `${e} ${esc(n)}`, fs, 'data-tpfest')).join('')
-      + (fests.has('-') ? chip('-', 'Other / no festival', fs, 'data-tpfest') : '')
-      + (fs.length ? ' <button class="link small" data-tpfest-clear>show all</button>' : '');
-    const seasonal = !wantSeason ? [] : all.filter((o) => (!regOnly || o.regular)
-      && (!fs.length || fs.includes(o.fest ? o.fest.n : '-')));
     const inSeason = new Set(all.map((o) => o.id));
-    const steady = !wantSteady ? [] : analyseSteady().filter((o) => !inSeason.has(o.id));
+    const allSteady = analyseSteady().filter((o) => !inSeason.has(o.id));
+    const tab = tpTab(), wantSeason = tab !== 'steady', wantSteady = tab === 'all' || tab === 'steady';
+    $('#tp').classList.toggle('steady-only', !wantSeason);
+    const seasonal = !wantSeason ? [] : all.filter((o) => (!regOnly || o.regular) && (tab === 'all' || tabOf(o) === tab));
+    const steady = !wantSteady ? [] : allSteady;
+    const counts = { all: 0, steady: allSteady.length };
+    for (const o of all) if (!regOnly || o.regular) { counts[tabOf(o)] = (counts[tabOf(o)] || 0) + 1; counts.all++; }
+    counts.all += allSteady.length;
+    renderTabs(counts);
     const total = seasonal.length + steady.length;
     ideaLimit = {}; for (const o of seasonal.concat(steady)) ideaLimit[o.id] = o.kind === 'steady' ? o.buy : o.buyAt;
     ideaSeason = {}; for (const o of all) ideaSeason[o.id] = o;      // every seasonal item, whatever the filters
@@ -501,11 +505,36 @@
     const asOf = new Date(D.ts);
     const focus = list.find((o) => o.id === S.tpFocus) || null;
     shownIds = new Set(list.map((o) => o.id));
-    $('#tp-list').innerHTML = planHead + `<p class="small muted">Showing ${list.length} of ${total} items · prices as of ${fmtWhen(D.ts)}${Date.now() - D.ts > 12 * 36e5 ? ' <b>(old — press Refresh prices)</b>' : ''}</p>` + (focus && focus.kind !== 'steady' ? `<p class="tp-legend">Charts:<i style="color:#f4f2ec"></i>this year<i style="color:var(--accent)"></i>last year<i style="color:#7f8aa3;border-top-style:dashed"></i>2 years ago · scaled to each year's price on today's date · <span class="when-buy">▮ buy</span> <span class="when-sell">▮ sell</span> windows</p>` : '') +
+    $('#tp-list').innerHTML = festHead(tab) + planHead + `<p class="small muted">Showing ${list.length} of ${total} items · prices as of ${fmtWhen(D.ts)}${Date.now() - D.ts > 12 * 36e5 ? ' <b>(old — press Refresh prices)</b>' : ''}</p>` + (focus && focus.kind !== 'steady' ? `<p class="tp-legend">Charts:<i style="color:#f4f2ec"></i>this year<i style="color:var(--accent)"></i>last year<i style="color:#7f8aa3;border-top-style:dashed"></i>2 years ago · scaled to each year's price on today's date · <span class="when-buy">▮ buy</span> <span class="when-sell">▮ sell</span> windows</p>` : '') +
       (focus ? `<div class="focus"><div class="focus-h">📌 <b>Details</b> <span class="muted">— click any card to show it here</span> <button class="link" id="tp-unfocus">close</button></div>${rowHTML(focus, H)}</div>` : '')
       + (list.length ? `<div class="cards">${list.map((o) => cardHTML(o, focus)).join('')}</div>` : '<p class="empty">Nothing matches.</p>');
     document.querySelectorAll('#tp-list [data-fill]').forEach((el) => { if (!showFill(el)) fillObserver.observe(el); });
     paintOrders();
+  }
+  // ---- tabs: one per festival (soonest first), other seasonal rises, steady flips --------
+  // The same tab filters both views: "Ideas to buy" and "Sell what I own".
+  function tpTab() {
+    const t = S.tpTab || 'all';
+    return t === 'all' || t === 'steady' || t === '-' || FESTIVALS.some(([n]) => n === t) ? t : 'all';
+  }
+  function renderTabs(counts) {
+    const sell = S.tpView === 'sell', tab = tpTab();
+    const btn = (k, label, n, tip, cls) => `<button class="${tab === k ? 'on' : ''} ${cls || ''}" data-tptab="${esc(k)}" title="${esc(tip)}">${label}${n != null ? ` <span class="n">${n}</span>` : ''}</button>`;
+    const fests = FESTIVALS.map((f) => [f, festDays(f)]).sort((x, y) => x[1] - y[1]);
+    $('#tp-tabs').innerHTML = btn('all', 'All', sell ? null : counts.all, 'Every idea')
+      + fests.map(([f, d]) => btn(f[0], `${f[1]} ${esc(f[0])} <span class="when">${festWhen(d)}</span>`, sell ? null : counts[f[0]] || 0,
+        `Prices usually peak ${festRange(f)}`, d === 0 ? 'live' : (counts[f[0]] || sell ? '' : 'empty'))).join('')
+      + btn('-', '📅 Other seasonal', sell ? null : counts['-'] || 0, 'Rises in the same weeks each year, outside a festival')
+      + (sell ? '' : btn('steady', '🔁 Steady flips', counts.steady, 'Buy/sell gap that has paid almost every week for six months'));
+  }
+  // A line under the tabs saying where this festival is in its cycle.
+  function festHead(tab) {
+    const f = FESTIVALS.find(([n]) => n === tab); if (!f) return '';
+    const d = festDays(f);
+    return `<div class="festhead small">${f[1]} <b>${esc(f[0])}</b>: prices usually peak ${festRange(f)}`
+      + (d === 0 ? ' — <b>in season now</b>: mostly a time to sell; buys here are for a later rise.'
+        : ` — opens ${festWhen(d)}. ${d <= 42 ? 'Buy soon: prices often start climbing a few weeks before.' : 'Early: buy when the idea says, often during a dip.'}`)
+      + '</div>';
   }
   function rowHTML(o, H) { return o.kind === 'steady' ? steadyHTML(o) : seasonalHTML(o, H); }
   function seasonalHTML(o, H) {
@@ -816,11 +845,13 @@
   function renderSell() {
     const box = $('#tp-sell');
     if (!$('#tp').classList.contains('sell-view')) return;
+    renderTabs({});
     if (!D) { box.innerHTML = '<p class="muted small">Loading prices…</p>'; return; }
     if (!S.apiKey) { box.innerHTML = '<p class="empty">Add an API key with the <b>tradingpost</b> and <b>inventories</b> permissions (Mastery tab → key) to see what you own.</p>'; return; }
     if (!MY) { box.innerHTML = myBusy ? '<p class="muted small">Checking what you own…</p>' : '<p class="empty">Couldn\'t read what you own (see the message above).</p>'; return; }
     const ids = [...new Set(Object.keys(MY.held).concat(Object.keys(MY.by).filter((id) => MY.by[id].sellQty)))].map(Number);
-    const rows = ids.map(seasonAdvice).filter(isSeasonal).map((a) => Object.assign(a, {
+    const tab = tpTab() === 'steady' ? 'all' : tpTab();
+    const rows = ids.map(seasonAdvice).filter(isSeasonal).filter((a) => tab === 'all' || tabOf(a.o) === tab).map((a) => Object.assign(a, {
       gain: Math.round(TAX * (a.listAt - Math.max(1, a.lowAsk - 1)) * a.have),
     }));
     const todo = rows.filter((a) => a.need).sort((x, y) => y.gain - x.gain), done = rows.filter((a) => !a.need);
@@ -832,7 +863,7 @@
         The <b>price window</b> runs up to the usual peak. Covers rises within ${hold} (the "I can hold for" setting).</div>
       ${MY.heldExact ? '' : '<div class="muted">Counts are estimated from your last 90 days of trades. Add <b>inventories</b> (and <b>characters</b>) to your key for exact counts.</div>'}
       ${total > 0 ? `<div>Listing everything below instead of selling today: ≈ <b class="pg">+${coins(total)}</b> after fees.</div>` : ''}</div>`;
-    if (!rows.length) { box.innerHTML = head + '<p class="empty">Nothing you own has a seasonal rise coming up.</p>'; return; }
+    if (!rows.length) { box.innerHTML = head + `<p class="empty">Nothing you own has a seasonal rise coming up${tab === 'all' ? '' : ' in this tab'}.</p>`; return; }
     box.innerHTML = head
       + (todo.length ? `<h3 class="sellh">To list (${todo.length})</h3>` + todo.map(sellRowHTML).join('') : '')
       + (done.length ? `<h3 class="sellh">Listed, nothing to do (${done.length})</h3>` + done.map(sellRowHTML).join('') : '')
@@ -868,7 +899,7 @@
     S.tpView = v === 'sell' ? 'sell' : 'ideas';
     $('#tp').classList.toggle('sell-view', S.tpView === 'sell');
     document.querySelectorAll('#tp [data-tpview]').forEach((b) => b.classList.toggle('on', b.dataset.tpview === S.tpView));
-    renderSell();
+    if (S.tpView === 'sell') renderSell(); else render();
   }
   document.addEventListener('click', (e) => {
     const b = e.target.closest('#tp [data-tpview]'); if (!b) return;
@@ -910,16 +941,16 @@
   $('#tp-slots').addEventListener('change', (e) => { S.tpSlots = +e.target.value; store.save(); render(); });
   $('#tp-checks').addEventListener('change', (e) => { S.tpChecks = +e.target.value; store.save(); render(); });
   $('#tp-sort').addEventListener('change', (e) => { S.tpSort = e.target.value; store.save(); render(); });
-  S.tpKindSel = S.tpKindSel || (S.tpKind ? [S.tpKind] : []); delete S.tpKind;
-  S.tpFestSel = S.tpFestSel || (S.tpFest ? [S.tpFest] : []); delete S.tpFest;
+  // older versions had multi-select chips for kind and festival: keep a single pick as the tab
+  if (!S.tpTab) {
+    const f = S.tpFestSel || (S.tpFest ? [S.tpFest] : []), k = S.tpKindSel || (S.tpKind ? [S.tpKind] : []);
+    S.tpTab = f.length === 1 ? f[0] : k.length === 1 && k[0] === 'steady' ? 'steady' : 'all';
+  }
+  for (const k of ['tpKindSel', 'tpFestSel', 'tpKind', 'tpFest']) delete S[k];
   document.getElementById('tp').addEventListener('click', (e) => {
-    const k = e.target.closest('[data-tpkind]'), f = e.target.closest('[data-tpfest]');
-    if (k) S.tpKindSel = toggleIn(S.tpKindSel, k.dataset.tpkind);
-    else if (f) S.tpFestSel = toggleIn(S.tpFestSel, f.dataset.tpfest);
-    else if (e.target.matches('[data-tpkind-clear]')) S.tpKindSel = [];
-    else if (e.target.matches('[data-tpfest-clear]')) S.tpFestSel = [];
-    else return;
-    store.save(); render();
+    const t = e.target.closest('[data-tptab]'); if (!t) return;
+    S.tpTab = t.dataset.tptab; store.save();
+    if (S.tpView === 'sell') renderSell(); else render();
   });
   $('#tp-refresh').addEventListener('click', () => { refresh(false); loadMyOrders(); });
   document.addEventListener('click', (e) => {

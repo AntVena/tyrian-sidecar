@@ -92,6 +92,7 @@
       <button data-tpview="ideas">💡 Ideas to buy</button>
       <button data-tpview="sell">🏷️ Sell what I own</button>
     </div>
+    <div id="tp-tabs" class="ftabs" title="Soonest festival first"></div>
     <p class="small muted tp-intro ideas-only">📅 <b>Seasonal</b>: prices that rose in the same weeks of each of the last two years.
       🔁 <b>Steady flips</b>: items whose buy/sell gap has paid after the 15% TP fees almost every week for six months.
       <b>Order ~N</b> is roughly how many a top buy order fills before someone outbids it; <b>Sell ~N per listing</b> is how many sell before
@@ -111,8 +112,6 @@
         <option value="plan">💰 My budget: most total profit</option><option value="real">Realistic: buy-now first, most gold per order</option><option value="gold">Most gold (profit × daily volume)</option><option value="roi">Best % return</option><option value="each">Most profit per item</option>
       </select>
     </div>
-    <div id="tp-kinds" class="legend ideas-only"></div>
-    <div id="tp-fests" class="legend season-only ideas-only"></div>
     <div class="toolbar plan-only ideas-only">
       <label class="small">Budget <input id="tp-budget" type="number" min="1" step="10" style="width:80px"> gold</label>
       <label class="small" title="Each time you check you can re-place a buy order at the top (and relist sells)">I check the TP
@@ -131,6 +130,7 @@
 </main>
 
 <div id="toast" class="toast hidden"></div>
+<div id="lightbox" class="lightbox hidden" title="Click to close"><img alt=""><p></p></div>
 <script src="app.js"></script>
 <script src="tp.js"></script>
 </body>

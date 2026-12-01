@@ -105,6 +105,11 @@
           <option value="13">3 months</option><option value="26">6 months</option>
         </select></label>
       <label class="small season-only ideas-only" title="Only items whose price peaked within 3 weeks of the same date in both years"><input type="checkbox" id="tp-regular"> Regular peaks only</label>
+      <label class="small season-only ideas-only" title="How much of what the sell window should absorb (at today's sell rate) to plan on selling. Lower = more room if the season is slow or other sellers pile in.">Plan to sell
+        <select id="tp-sellbuf">
+          <option value="0.5">50% of the window</option><option value="0.6">60% of the window</option><option value="0.7">70% of the window</option>
+          <option value="0.8">80% of the window</option><option value="0.9">90% of the window</option><option value="1">100% (no buffer)</option>
+        </select></label>
       <button id="tp-refresh" class="ghost" title="Fetch current prices (and any new weekly history)">Refresh prices</button>
     </div>
     <div class="toolbar ideas-only">

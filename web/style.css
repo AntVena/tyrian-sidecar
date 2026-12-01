@@ -331,3 +331,6 @@ ul.events li.empty { display: block; }
 .lightbox img { max-width: 100%; max-height: calc(100% - 40px); object-fit: contain; border-radius: 4px; }
 .lightbox p { color: #ddd; font-size: 12px; margin: 6px 0 0; text-align: center; }
 .lightbox.hidden { display: none; }
+.seasontot { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; padding: 5px 9px; margin-bottom: 8px; }
+.seasontot:empty { display: none; }
+.tcard.big .cp.totals { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 12px; }

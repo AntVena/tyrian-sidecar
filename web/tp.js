@@ -557,8 +557,9 @@
     }
     if (!n) { el.innerHTML = ''; return; }
     el.title = `${n} seasonal ideas, ${qty.toLocaleString()} items: invested (average per item) → expected profit in total; safe = if prices only reach the safe price. Planning to sell ${Math.round(sellBuf() * 100)}% of each window.`;
-    el.innerHTML = `📅 ${n} · ${qty.toLocaleString()} items · <b>${coins(sv(inv))}</b> <span class="muted">avg ${coins(inv / qty)}</span>`
-      + ` → <b class="pg">+${coins(sv(prof))}</b> <span class="muted">safe +${coins(sv(safe))}${waiting ? ` · ${waiting} sizing…` : ''}</span>`;
+    el.innerHTML = `<span class="tl">📅 ${n} ideas · ${qty.toLocaleString()} items${waiting ? ` <span class="muted">(${waiting} sizing…)</span>` : ''}</span>`
+      + `<span>Invested <b>${coins(sv(inv))}</b></span><span>Profit <b class="pg">+${coins(sv(prof))}</b></span>`
+      + `<span>Avg / item <b>${coins(inv / qty)}</b></span><span>Profit / item <b class="pg">+${coins(prof / qty)}</b></span>`;
   }
   // ---- tabs: All / 📅 Seasonal / 🔁 Steady flips; Seasonal has one subtab per festival (soonest
   // first). "Sell what I own" is all seasonal, so it shows only the festival subtabs.
@@ -643,10 +644,15 @@
           : z.limit === 'sell' ? `<span title="~${n(z.canSell)} should sell in the window at today's rate; you plan on ${Math.round(sellBuf() * 100)}% of that. You could buy ${n(z.canBuy)}.">⚖️ Stop <b>${n(qty)}</b> · sells ~${n(z.canSell)}</span>`
           : `<span title="You can only buy ~${n(z.canBuy)} in the buy window; the season could take ~${n(z.safeSell)}.">⚖️ Buy-limited · sells ~${n(z.canSell)}</span>`}${p && p.partial ? ' · part-funded' : ''}</div></div>`;
     } else bal = `<div class="small muted">${fd === null && FILL[o.id] && FILL[o.id].none ? 'Not enough recent trades to size this; buy a small batch.' : 'Sizing from recent buy and sell rates…'}</div>`;
-    const prof = qty > 0 && z ? `<div class="cp totals" title="Invested (average per item) → expected profit in total (per item). Safe: profit if it only reaches the safe price.">
-      <span><b>${coins(sv(qty * o.buyAt))}</b> <span class="muted">avg ${coins(o.buyAt)}</span></span>
-      <span>→ <b class="pg">+${coins(sv(qty * o.profit))}</b> <span class="muted">${coins(o.profit)}/ea · safe +${coins(sv(qty * (TAX * o.sure - o.buyAt)))}</span></span></div>` : '';
-    return `<div class="sides">${buy}<div class="arrow">→</div>${sell}</div>${bal}${prof}`;
+    // the headline: what goes in, what comes out, and the same per item
+    const has = qty > 0 && z;
+    const stat = (label, val, tip, cls) => `<div class="stat ${cls || ''}" title="${esc(tip)}"><span>${label}</span><b>${val}</b></div>`;
+    const money = `<div class="stats">
+      ${stat('Invested', has ? coins(sv(qty * o.buyAt)) : '…', `${has ? n(qty) : 'N'} items at up to ${coinsTxt(o.buyAt)} each`)}
+      ${stat('Profit', has ? '+' + coins(sv(qty * o.profit)) : '…', has ? `After the 15% fees, selling at ~${coinsTxt(o.exp)}. If it only reaches the safe price (${coinsTxt(o.sure)}): +${coinsTxt(sv(qty * (TAX * o.sure - o.buyAt)))}` : '', 'pg')}
+      ${stat('Avg / item', coins(o.buyAt), 'Average cost per item (the most you pay each)')}
+      ${stat('Profit / item', '+' + coins(o.profit), `After fees · +${Math.round(o.roi * 100)}%`, 'pg')}</div>`;
+    return `${money}<div class="sides">${buy}<div class="arrow">→</div>${sell}</div>${bal}`;
   }
   // Compact card: how many to buy, then when to sell (holding) or "flip anytime", and the profit.
   function cardHTML(o, focus) {

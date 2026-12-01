@@ -331,6 +331,14 @@ ul.events li.empty { display: block; }
 .lightbox img { max-width: 100%; max-height: calc(100% - 40px); object-fit: contain; border-radius: 4px; }
 .lightbox p { color: #ddd; font-size: 12px; margin: 6px 0 0; text-align: center; }
 .lightbox.hidden { display: none; }
-.seasontot { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; padding: 5px 9px; margin-bottom: 8px; }
+.seasontot { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; padding: 6px 10px; margin-bottom: 8px;
+  display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; }
+.seasontot .tl { width: 100%; color: var(--muted); }
+.seasontot b { font-size: 14px; }
 .seasontot:empty { display: none; }
 .tcard.big .cp.totals { display: flex; flex-wrap: wrap; gap: 2px 8px; font-size: 12px; }
+.tcard.big .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 6px 0 2px; }
+.tcard.big .stat { background: var(--bg); border-radius: 5px; padding: 3px 8px; min-width: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+.tcard.big .stat > span { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.tcard.big .stat > b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tcard.big .stat.pg > b { color: var(--good); }

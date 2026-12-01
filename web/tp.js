@@ -296,15 +296,8 @@
       const act = el.closest('.tpi') && el.closest('.tpi').querySelector('.act');
       if (act) act.innerHTML = actHTML(fd.none ? null : fd, act.dataset);
     });
-    document.querySelectorAll(`#tp-list [data-scard="${id}"]`).forEach((el) => {
-      const o = ideaSeason[id]; if (o) el.innerHTML = bigCardInner(o, fd.none ? null : fd);
-    });
+    document.querySelectorAll(`#tp-list [data-scard="${id}"]`).forEach((el) => { el.innerHTML = cardInner(id, fd.none ? null : fd); });
     paintTotals();
-    // cards: "Buy N" and the per-order profit
-    document.querySelectorAll(`#tp-list [data-cbn="${id}"]`).forEach((el) => { el.textContent = fd.none ? 'a few' : niceCount(fd.est).toLocaleString(); });
-    document.querySelectorAll(`#tp-list [data-cpr="${id}"]`).forEach((el) => {
-      if (!fd.none) el.innerHTML = `≈ <b>${coins(Math.round(+el.dataset.profit * niceCount(fd.est) / 100) * 100)}</b> per order`;
-    });
     return true;
   }
   const showFill = (el) => paintFillFor(el.dataset.fill);
@@ -507,7 +500,8 @@
     renderTabs(counts);
     const total = seasonal.length + steady.length;
     ideaLimit = {}; for (const o of all.concat(allSteady)) ideaLimit[o.id] = o.kind === 'steady' ? o.buy : o.buyAt;
-    ideaSeason = {}; for (const o of all) ideaSeason[o.id] = o;      // every seasonal item, whatever the filters
+    ideaSeason = {}; for (const o of all) ideaSeason[o.id] = o;
+    ideaSteady = {}; for (const o of allSteady) ideaSteady[o.id] = o;      // every seasonal item, whatever the filters
     const list = seasonal.concat(steady).filter((o) => !q || o.name.toLowerCase().includes(q))
       .sort(SORTS[$('#tp-sort').value] || SORTS.roi);
     const sortBy = $('#tp-sort').value;
@@ -541,7 +535,7 @@
     $('#tp-list').innerHTML = festHead(sub) + planHead + `<p class="small muted">Showing ${list.length} of ${total} items · prices as of ${fmtWhen(D.ts)}${Date.now() - D.ts > 12 * 36e5 ? ' <b>(old — press Refresh prices)</b>' : ''}</p>` + (focus && focus.kind !== 'steady' ? `<p class="tp-legend">Charts:<i style="color:#f4f2ec"></i>this year<i style="color:var(--accent)"></i>last year<i style="color:#7f8aa3;border-top-style:dashed"></i>2 years ago · scaled to each year's price on today's date · <span class="when-buy">▮ buy</span> <span class="when-sell">▮ sell</span> windows</p>` : '') +
       (focus ? `<div class="focus"><div class="focus-h">📌 <b>Details</b> <span class="muted">— click any card to show it here</span> <button class="link" id="tp-unfocus">close</button></div>${rowHTML(focus, H)}</div>` : '')
       + '<div id="tp-totals" class="seasontot small"></div>'
-      + (list.length ? `<div class="cards">${list.map((o) => (o.kind === 'steady' ? cardHTML(o, focus) : bigCardHTML(o, focus))).join('')}</div>` : '<p class="empty">Nothing matches.</p>');
+      + (list.length ? `<div class="cards">${list.map((o) => (o.kind === 'steady' ? flipCardHTML(o, focus) : bigCardHTML(o, focus))).join('')}</div>` : '<p class="empty">Nothing matches.</p>');
     document.querySelectorAll('#tp-list [data-fill]').forEach((el) => { if (!showFill(el)) fillObserver.observe(el); });
     shownSeason = list.filter((o) => o.kind !== 'steady');
     paintTotals();
@@ -685,26 +679,44 @@
       ${qty > 0 ? `<div class="mbar ${over ? 'over' : ''}"><i style="width:${pc.toFixed(1)}%"></i></div>` : ''}
       <div class="macts">${acts.join(' ')}</div></div>`;
   }
-  // Compact card: how many to buy, then when to sell (holding) or "flip anytime", and the profit.
-  function cardHTML(o, focus) {
-    const p = o.plan, steady = o.kind === 'steady';
-    const per = p ? (p.perDay >= 10 ? Math.round(p.perDay).toLocaleString() : p.perDay.toFixed(1)) : '';
-    const icon = steady ? '🔁' : o.fest ? o.fest.e : '📅';
-    const buy = p
-      ? (steady ? `Buy ~${per}/day` : `Buy ${p.qty.toLocaleString()}${o.buyWin ? ' ' + weekRange(o.buyWin) : ''} <span class="muted">over ~${p.buyDays}d</span>`)
-      : `Buy <span data-cbn="${o.id}">…</span>${steady ? '' : ' ' + (o.buyWin ? weekRange(o.buyWin) : 'now')}`;
-    const sell = steady
-      ? `<span class="muted">🔁 flip anytime</span> · list ~${coins(o.sell)}`
-      : `<span class="when-sell">Hold → sell ${weekRange(o.sellWin)}</span> ~${coins(o.exp)}`;
-    const profit = p
-      ? `≈ <b>${coins(sv(p.profit))}</b>${steady ? '/week' : ''}`
-      : `<span data-cpr="${o.id}" data-profit="${o.profit}">${coins(o.profit)} each</span>`;
-    return `<div class="tcard ${steady ? 'steady' : ''} ${focus && focus.id === o.id ? 'sel' : ''}" data-focus="${o.id}" data-fill="${o.id}" title="Click for the chart and details">
-      <div class="ch"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search">${icon} ${esc(o.name)}</span><span class="ob" data-ob="${o.id}"></span></div>
-      <div class="cl" title="Max buy price: the profit shown assumes you pay this or less"><span class="when-buy">${buy}</span> · max ${coins(steady ? o.buy : o.buyAt)}</div>
-      <div class="cl">${sell}</div>
-      <div class="cp">${profit} <span class="roi">+${Math.round(o.roi * 100)}%</span></div>
-    </div>`;
+  const cardInner = (id, fd) => (ideaSeason[id] ? bigCardInner(ideaSeason[id], fd) : ideaSteady[id] ? flipCardInner(ideaSteady[id], fd) : '');
+  // Steady flip card: the same layout as a seasonal card (money, then buy side → sell side, then a
+  // balance bar) so the two read as one kind of thing. The time frame is a flip's, not a season's:
+  // how big an order fills before you're outbid, how many to list at once before you're undercut,
+  // and how long one order takes to sell.
+  function flipCardHTML(o, focus) {
+    return `<div class="tcard big steady ${focus && focus.id === o.id ? 'sel' : ''}" data-focus="${o.id}" data-fill="${o.id}" title="Click for the chart and details">
+      <div class="ch"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search">🔁 ${esc(o.name)}</span>
+        <span class="roi" title="Profit per item after the 15% TP fees">+${Math.round(o.roi * 100)}%</span><span class="ob" data-ob="${o.id}"></span></div>
+      <div data-scard="${o.id}">${flipCardInner(o, freshFill(o))}</div></div>`;
+  }
+  function flipCardInner(o, fd) {
+    const cap = fd ? capacity(o) : null, p = o.plan && o.plan.steady ? o.plan : cap;
+    const n = fd ? niceCount(fd.est) : null, per = fd ? Math.min(niceCount(fd.sEst), n) : null;
+    const r = fd ? dayRates(fd) : null;
+    const stat = (label, val, tip, cls) => `<div class="stat ${cls || ''}" title="${esc(tip)}"><span>${label}</span><b>${val}</b></div>`;
+    const money = `<div class="stats">
+      ${stat('Invested', p ? coins(sv(p.capital)) : '…', 'Stock tied up at once: about two days of flipping at your checking rate')}
+      ${stat('Profit / week', p ? '+' + coins(sv(p.profit)) : '…', p ? `Flipping ~${rate(p.perDay)} a day for a week, after the 15% fees` : '', 'pg')}
+      ${stat('Avg / item', coins(o.buy), 'Your buy order price (the most you pay each)')}
+      ${stat('Profit / item', '+' + coins(o.profit), `After fees · +${Math.round(o.roi * 100)}%`, 'pg')}</div>`;
+    const buy = `<div class="side buy"><div class="sh when-buy">🛒 Buy order · any time</div>
+      <div class="big">${n == null ? '…' : n.toLocaleString()}</div>
+      <div>max ${coins(o.buy)} each</div>
+      ${fd ? `<div class="muted" title="Bought from buy orders per day at your checking rate; a top bid usually lasts ${esc(lifeTxt(fd.topH))} before it's outbid">${rate(r.buyDay)}/day · top ${esc(lifeTxt(fd.topH).replace('~', ''))}</div>` : ''}</div>`;
+    const days = fd ? Math.max(1, Math.round(n / Math.max(r.sellDay, 1e-9))) : null;
+    const sell = `<div class="side sell"><div class="sh when-sell">🏷️ List as it fills</div>
+      <div class="big">~${coins(o.sell)}</div>
+      <div title="How many sell before someone undercuts you">${per == null ? 'up to … at once' : `up to ${per.toLocaleString()} at once`}</div>
+      ${fd ? `<div class="muted" title="Sold from listings per day at your checking rate; one order sells in about ${days} day${days > 1 ? 's' : ''}">${rate(r.sellDay)}/day · order sells ~${days}d</div>` : ''}</div>`;
+    let bal;
+    if (fd && cap) {
+      const top = Math.max(r.buyDay, r.sellDay, 1), pc = (x) => Math.min(100, (x / top) * 100).toFixed(1);
+      bal = `<div class="bal" title="Bar = what sells per day. Green line = what you can buy per day. You flip the smaller of the two.">
+        <div class="bar"><i class="cansell" style="width:${pc(r.sellDay)}%"></i><i class="canbuy" style="width:${pc(r.buyDay)}%"></i><i class="qty" style="left:${pc(cap.perDay)}%"></i></div>
+        <div class="small muted">⚖️ Flip ~<b>${rate(cap.perDay)}</b>/day · ${r.sellDay < r.buyDay ? 'sell-limited' : 'buy-limited'} · paid in ${o.good} of ${o.n} weeks${p && p.partial ? ' · part-funded' : ''}</div></div>`;
+    } else bal = `<div class="small muted">${fd === null && FILL[o.id] && FILL[o.id].none ? 'Not enough recent trades to size this; try a small order.' : 'Sizing from recent buy and sell rates…'}</div>`;
+    return `${money}<div class="sides">${buy}<div class="arrow">→</div>${sell}</div>${bal}`;
   }
   function steadyHTML(o) {
     return `<div class="tpi steady">
@@ -836,7 +848,7 @@
   }
   // per-idea advice: compare the live top bid with the price this idea was worked out at
   // buy price each current idea was worked out at (set by render) — "is re-bidding still worth it?"
-  let ideaLimit = {}, ideaSeason = {}, shownIds = new Set(), tpPin = null;
+  let ideaLimit = {}, ideaSeason = {}, ideaSteady = {}, shownIds = new Set(), tpPin = null;
   function advice(o) {
     if (!o.buyQty || o.bidOk) return null;
     const limit = ideaLimit[o.id];
@@ -926,7 +938,7 @@
   }
   function paintOrders() {
     document.querySelectorAll('#tp-list [data-scard]').forEach((el) => {
-      const o = ideaSeason[el.dataset.scard]; if (o) el.innerHTML = bigCardInner(o, freshFill(o));
+      const id = el.dataset.scard, o = ideaSeason[id] || ideaSteady[id]; if (o) el.innerHTML = cardInner(id, freshFill(o));
     });
     buildItems();
     const byId = new Map(ITEMS.map((it) => [it.id, it]));

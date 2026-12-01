@@ -687,7 +687,7 @@
   function flipCardHTML(o, focus) {
     return `<div class="tcard big steady ${focus && focus.id === o.id ? 'sel' : ''}" data-focus="${o.id}" data-fill="${o.id}" title="Click for the chart and details">
       <div class="ch"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search">🔁 ${esc(o.name)}</span>
-        <span class="roi" title="Profit per item after the 15% TP fees">+${Math.round(o.roi * 100)}%</span><span class="ob" data-ob="${o.id}"></span></div>
+        <span class="roi" title="Profit per item after the 15% TP fees">+${Math.round(o.roi * 100)}%</span></div>
       <div data-scard="${o.id}">${flipCardInner(o, freshFill(o))}</div></div>`;
   }
   function flipCardInner(o, fd) {
@@ -700,14 +700,30 @@
       ${stat('Profit / week', p ? '+' + coins(sv(p.profit)) : '…', p ? `Flipping ~${rate(p.perDay)} a day for a week, after the 15% fees` : '', 'pg')}
       ${stat('Avg / item', coins(o.buy), 'Your buy order price (the most you pay each)')}
       ${stat('Profit / item', '+' + coins(o.profit), `After fees · +${Math.round(o.roi * 100)}%`, 'pg')}</div>`;
-    const buy = `<div class="side buy"><div class="sh when-buy">🛒 Buy order · any time</div>
+    // Where your own order sits decides the price: never outbid or undercut yourself.
+    //  lead (green): you're the top bid / cheapest listing, so add more at your own price
+    //  beat (amber): someone is ahead, so beat them by 1c
+    //  stop (red):   beating the top bid would pass the max buy price
+    const m = MY && MY.by[o.id];
+    let bCls = '', bLine = `max ${coins(o.buy)} each`;
+    if (m && m.buyQty) {
+      if (m.bidOk) { bCls = 'lead'; bLine = `<button class="pos golink link" data-tpgo="${o.id}" title="Open this item's row">✓ Top bid is yours ›</button><br>add at ${coins(m.myBid)}`; }
+      else if (m.topBid + 1 <= o.buy) { bCls = 'beat'; bLine = `<button class="pos golink link" data-tpgo="${o.id}" title="Open this item's row">↑ Outbid ›</button><br>bid ${coins(m.topBid + 1)}`; }
+      else { bCls = 'stop'; bLine = `<button class="pos golink link" data-tpgo="${o.id}" title="Open this item's row">✋ Over max ›</button><br>top bid ${coins(m.topBid)}`; }
+    }
+    let sCls = '', sPrice = o.sell, sLine = per == null ? 'up to … at once' : `up to ${per.toLocaleString()} at once`;
+    if (m && m.sellQty) {
+      if (m.askOk) { sCls = 'lead'; sPrice = m.myAsk; sLine = `<button class="pos golink link" data-tpgo="${o.id}" title="Open this item's row">✓ Cheapest is yours ›</button><br>list more here`; }
+      else { sCls = 'beat'; sPrice = Math.max(1, m.lowAsk - 1); sLine = `<button class="pos golink link" data-tpgo="${o.id}" title="Open this item's row">↓ Undercut ›</button><br>${coins(m.lowAsk)} − 1c`; }
+    }
+    const buy = `<div class="side buy ${bCls}"><div class="sh when-buy">🛒 Buy order · any time</div>
       <div class="big">${n == null ? '…' : n.toLocaleString()}</div>
-      <div>max ${coins(o.buy)} each</div>
+      <div>${bLine}</div>
       ${fd ? `<div class="muted" title="Bought from buy orders per day at your checking rate; a top bid usually lasts ${esc(lifeTxt(fd.topH))} before it's outbid">${rate(r.buyDay)}/day · top ${esc(lifeTxt(fd.topH).replace('~', ''))}</div>` : ''}</div>`;
     const days = fd ? Math.max(1, Math.round(n / Math.max(r.sellDay, 1e-9))) : null;
-    const sell = `<div class="side sell"><div class="sh when-sell">🏷️ List as it fills</div>
-      <div class="big">~${coins(o.sell)}</div>
-      <div title="How many sell before someone undercuts you">${per == null ? 'up to … at once' : `up to ${per.toLocaleString()} at once`}</div>
+    const sell = `<div class="side sell ${sCls}"><div class="sh when-sell">🏷️ List as it fills</div>
+      <div class="big">${sCls ? '' : '~'}${coins(sPrice)}</div>
+      <div title="${per == null ? '' : `About ${per.toLocaleString()} sell before someone undercuts you`}">${sLine}</div>
       ${fd ? `<div class="muted" title="Sold from listings per day at your checking rate; one order sells in about ${days} day${days > 1 ? 's' : ''}">${rate(r.sellDay)}/day · order sells ~${days}d</div>` : ''}</div>`;
     let bal;
     if (fd && cap) {
@@ -787,7 +803,7 @@
     if (!have && !mine.sellQty) return null;
     const lowAsk = mine.lowAsk || o.sell, lo = o.sure, hi = Math.max(o.sure, o.exp);
     const sellNow = lowAsk > lo;                                       // the market already pays the safe price
-    const listAt = sellNow ? lowAsk - 1 : cleanPrice(lo);
+    const listAt = sellNow ? (mine.askOk ? mine.myAsk : lowAsk - 1) : cleanPrice(lo);
     // a listing is fine anywhere near the window: only clearly-too-cheap or over-the-peak ones need a change.
     // Once the market already pays the safe price, the window says nothing about your listings (the price has
     // moved past its history): they're plain listings, checked for undercuts like any other.

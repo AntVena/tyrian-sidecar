@@ -278,6 +278,15 @@ ul.events li.empty { display: block; }
 .tcard.big .side > .sh, .tcard.big .side > .big { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tcard.big .sh { font-size: 11px; }
 .tcard.big .side .big { font-size: 17px; font-weight: 700; margin: 1px 0; }
+/* flip sides: where your own order sits. Never colour alone: the edge colour goes with an icon and words
+   (✓ yours, add at your price · ↓/↑ beat by 1c · ✋ over max), and the big number is the price to use. */
+.tcard.big .side.lead, .tcard.big .side.beat, .tcard.big .side.stop { border-left: 3px solid; padding-left: 5px; }
+.tcard.big .side.lead { border-left-color: var(--good); }
+.tcard.big .side.beat { border-left-color: var(--accent); }
+.tcard.big .side.stop { border-left-color: #e07a5f; }
+.side .pos { font-weight: 600; padding: 0; background: none; text-decoration: none; font-size: inherit; }
+.side .pos:hover { text-decoration: underline; }
+.side.lead .pos { color: #a8e3ab; } .side.beat .pos { color: var(--accent); } .side.stop .pos { color: #ffb3a0; }
 .tcard.big .arrow { align-self: center; color: var(--muted); }
 .bal .bar { position: relative; height: 8px; background: var(--panel-2); border-radius: 4px; margin: 3px 0; overflow: hidden; }
 .bal .bar i { position: absolute; top: 0; bottom: 0; left: 0; }

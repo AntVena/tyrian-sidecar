@@ -44,7 +44,7 @@
     .toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })).join('–');
   const festWhen = (d) => (d === 0 ? 'now' : d <= 13 ? `in ${d}d` : d <= 62 ? `in ${Math.round(d / 7)} wk` : `in ${Math.round(d / 30.4)} mo`);
   // The tab a seasonal idea belongs to: its festival, or '-' (rises outside any festival).
-  const tabOf = (o) => (o.kind === 'steady' ? 'steady' : o.fest ? o.fest.n : '-');
+  const subOf = (o) => (o.fest ? o.fest.n : '-');   // festival subtab of a seasonal idea
 
   // ---- data -------------------------------------------------------------------------
   // Two caches, loaded when the tab first opens: the price history (big, rewritten only after
@@ -274,6 +274,13 @@
   // The one-line answer at the top of each idea: how many to buy, at what, and what it should make.
   function actHTML(fd, a) {
     if (!fd) return '🛒 <b>Buy a small batch</b> <span class="muted">(not enough recent data to size the order)</span>';
+    const so = a.id && ideaSeason[a.id];
+    if (so) {
+      const z = seasonSize(so, fd);
+      if (z.qty < 1) return '🛑 <b>Skip</b> <span class="muted">— it sells too slowly to clear even one batch in the sell window</span>';
+      return `🛒 <b>Buy up to ${z.qty.toLocaleString()}</b>${a.when ? ` ${a.when}` : ''} · max ${coins(+a.price)} each → <b>sell</b>${a.sellwhen ? ` ${a.sellwhen}` : ''} at ~${coins(+a.sell)}`
+        + ` · ≈ <b class="pg">${coins(z.profit)}</b> profit <span class="muted">(stops at ${Math.round(SELL_BUFFER * 100)}% of what the sell window absorbs)</span>`;
+    }
     const n = niceCount(fd.est), per = Math.min(niceCount(fd.sEst), n), listings = Math.max(1, Math.ceil(n / per));
     const profit = +a.profit;
     return `🛒 <b>Buy ${n.toLocaleString()}</b>${a.when ? ` ${a.when}` : ''} · <span title="Max buy price: the profit shown assumes you pay this or less">max ${coins(+a.price)} each</span>`
@@ -288,6 +295,9 @@
       el.innerHTML = fd.none ? fillHTML(null) : fillHTML(fd, +el.dataset.profit);
       const act = el.closest('.tpi') && el.closest('.tpi').querySelector('.act');
       if (act) act.innerHTML = actHTML(fd.none ? null : fd, act.dataset);
+    });
+    document.querySelectorAll(`#tp-list [data-scard="${id}"]`).forEach((el) => {
+      const o = ideaSeason[id]; if (o) el.innerHTML = bigCardInner(o, fd.none ? null : fd);
     });
     // cards: "Buy N" and the per-order profit
     document.querySelectorAll(`#tp-list [data-cbn="${id}"]`).forEach((el) => { el.textContent = fd.none ? 'a few' : niceCount(fd.est).toLocaleString(); });
@@ -402,19 +412,35 @@
   // ---- budget plan ---------------------------------------------------------------------
   // How much of an idea you can realistically do: one top order per TP check while buying,
   // one listing per check while selling, never more than 25% of what the market trades a day.
+  // Plan to sell at most this share of what the sell window should absorb at today's sell rate,
+  // so a slower season (or other sellers) still leaves room to get out before the price drops.
+  const SELL_BUFFER = 0.7;
+  const dayRates = (fd) => {
+    const c = +S.tpChecks || 2;
+    return { buyDay: Math.min(niceCount(fd.est) * c, fd.perH * 24 * 0.25), sellDay: Math.min(niceCount(fd.sEst) * c, fd.sPerH * 24 * 0.25) };
+  };
+  // Seasonal: how many to buy so the whole lot can be bought in the buy window AND sold, with the
+  // buffer, while the price holds. Sell period = the weeks the price stayed at or above the safe level.
+  function seasonSize(o, fd) {
+    const { buyDay, sellDay } = dayRates(fd);
+    const buyDays = o.buyWin ? (o.buyWin[1] - o.buyWin[0] + 1) * 7 : Math.min(21, Math.max(3, o.sellWin[0] * 7 - 7));
+    const w = o.sureWin || o.sellWin;
+    const sellDays = Math.max(7, (w[1] - w[0] + 1) * 7);
+    const canBuy = buyDay * buyDays, canSell = sellDay * sellDays, safeSell = canSell * SELL_BUFFER;
+    const qty = Math.floor(Math.min(canBuy, safeSell));
+    return { qty, buyDay, sellDay, buyDays, sellDays, canBuy: Math.floor(canBuy), canSell: Math.floor(canSell), safeSell: Math.floor(safeSell),
+      limit: safeSell < canBuy ? 'sell' : 'buy', sellFor: qty / Math.max(sellDay, 1e-9), perDay: qty / buyDays,
+      capital: qty * o.buyAt, profit: qty * o.profit, profitSafe: qty * (TAX * o.sure - o.buyAt) };
+  }
   function capacity(o) {
     const fd = freshFill(o); if (!fd || o.profit <= 0) return null;
-    const c = +S.tpChecks || 2;
-    const buyDay = Math.min(niceCount(fd.est) * c, fd.perH * 24 * 0.25);
-    const sellDay = Math.min(niceCount(fd.sEst) * c, fd.sPerH * 24 * 0.25);
     if (o.kind === 'steady') {                       // a week of flipping, ~2 days of stock in flight
+      const { buyDay, sellDay } = dayRates(fd);
       const perDay = Math.floor(Math.min(buyDay, sellDay)); if (perDay < 1) return null;
       return { qty: perDay * 7, perDay, buyDays: 7, capital: perDay * 2 * o.buy, profit: perDay * 7 * o.profit, steady: true };
     }
-    const buyDays = o.buyWin ? (o.buyWin[1] - o.buyWin[0] + 1) * 7 : Math.min(21, Math.max(3, o.sellWin[0] * 7 - 7));
-    const sellDays = Math.max(7, (o.sellWin[1] - o.sellWin[0] + 1) * 7);
-    const qty = Math.floor(Math.min(buyDay * buyDays, sellDay * sellDays)); if (qty < 1) return null;
-    return { qty, perDay: qty / buyDays, buyDays, sellDays, capital: qty * o.buyAt, profit: qty * o.profit };
+    const z = seasonSize(o, fd); if (z.qty < 1) return null;
+    return z;
   }
   // Pick the ideas that make the most gold in total, up to the number of items you want to juggle,
   // until the budget runs out (the last one may be partly funded).
@@ -468,13 +494,14 @@
     const all = analyse(H);
     const inSeason = new Set(all.map((o) => o.id));
     const allSteady = analyseSteady().filter((o) => !inSeason.has(o.id));
-    const tab = tpTab(), wantSeason = tab !== 'steady', wantSteady = tab === 'all' || tab === 'steady';
+    const tab = tpTab(), sub = tab === 'season' ? tpSub() : 'all';
+    const wantSeason = tab !== 'steady', wantSteady = tab !== 'season';
     $('#tp').classList.toggle('steady-only', !wantSeason);
-    const seasonal = !wantSeason ? [] : all.filter((o) => (!regOnly || o.regular) && (tab === 'all' || tabOf(o) === tab));
+    const seasonal = !wantSeason ? [] : all.filter((o) => (!regOnly || o.regular) && (sub === 'all' || subOf(o) === sub));
     const steady = !wantSteady ? [] : allSteady;
-    const counts = { all: 0, steady: allSteady.length };
-    for (const o of all) if (!regOnly || o.regular) { counts[tabOf(o)] = (counts[tabOf(o)] || 0) + 1; counts.all++; }
-    counts.all += allSteady.length;
+    const counts = { season: 0, steady: allSteady.length };
+    for (const o of all) if (!regOnly || o.regular) { counts[subOf(o)] = (counts[subOf(o)] || 0) + 1; counts.season++; }
+    counts.all = counts.season + counts.steady;
     renderTabs(counts);
     const total = seasonal.length + steady.length;
     ideaLimit = {}; for (const o of seasonal.concat(steady)) ideaLimit[o.id] = o.kind === 'steady' ? o.buy : o.buyAt;
@@ -505,27 +532,34 @@
     const asOf = new Date(D.ts);
     const focus = list.find((o) => o.id === S.tpFocus) || null;
     shownIds = new Set(list.map((o) => o.id));
-    $('#tp-list').innerHTML = festHead(tab) + planHead + `<p class="small muted">Showing ${list.length} of ${total} items · prices as of ${fmtWhen(D.ts)}${Date.now() - D.ts > 12 * 36e5 ? ' <b>(old — press Refresh prices)</b>' : ''}</p>` + (focus && focus.kind !== 'steady' ? `<p class="tp-legend">Charts:<i style="color:#f4f2ec"></i>this year<i style="color:var(--accent)"></i>last year<i style="color:#7f8aa3;border-top-style:dashed"></i>2 years ago · scaled to each year's price on today's date · <span class="when-buy">▮ buy</span> <span class="when-sell">▮ sell</span> windows</p>` : '') +
+    $('#tp-list').innerHTML = festHead(sub) + planHead + `<p class="small muted">Showing ${list.length} of ${total} items · prices as of ${fmtWhen(D.ts)}${Date.now() - D.ts > 12 * 36e5 ? ' <b>(old — press Refresh prices)</b>' : ''}</p>` + (focus && focus.kind !== 'steady' ? `<p class="tp-legend">Charts:<i style="color:#f4f2ec"></i>this year<i style="color:var(--accent)"></i>last year<i style="color:#7f8aa3;border-top-style:dashed"></i>2 years ago · scaled to each year's price on today's date · <span class="when-buy">▮ buy</span> <span class="when-sell">▮ sell</span> windows</p>` : '') +
       (focus ? `<div class="focus"><div class="focus-h">📌 <b>Details</b> <span class="muted">— click any card to show it here</span> <button class="link" id="tp-unfocus">close</button></div>${rowHTML(focus, H)}</div>` : '')
-      + (list.length ? `<div class="cards">${list.map((o) => cardHTML(o, focus)).join('')}</div>` : '<p class="empty">Nothing matches.</p>');
+      + (list.length ? `<div class="cards">${list.map((o) => (o.kind === 'steady' ? cardHTML(o, focus) : bigCardHTML(o, focus))).join('')}</div>` : '<p class="empty">Nothing matches.</p>');
     document.querySelectorAll('#tp-list [data-fill]').forEach((el) => { if (!showFill(el)) fillObserver.observe(el); });
     paintOrders();
   }
-  // ---- tabs: one per festival (soonest first), other seasonal rises, steady flips --------
-  // The same tab filters both views: "Ideas to buy" and "Sell what I own".
-  function tpTab() {
-    const t = S.tpTab || 'all';
-    return t === 'all' || t === 'steady' || t === '-' || FESTIVALS.some(([n]) => n === t) ? t : 'all';
-  }
+  // ---- tabs: All / 📅 Seasonal / 🔁 Steady flips; Seasonal has one subtab per festival (soonest
+  // first). "Sell what I own" is all seasonal, so it shows only the festival subtabs.
+  function tpTab() { return ['all', 'season', 'steady'].includes(S.tpTab) ? S.tpTab : 'all'; }
+  function tpSub() { const t = S.tpSub || 'all'; return t === 'all' || t === '-' || FESTIVALS.some(([n]) => n === t) ? t : 'all'; }
   function renderTabs(counts) {
-    const sell = S.tpView === 'sell', tab = tpTab();
-    const btn = (k, label, n, tip, cls) => `<button class="${tab === k ? 'on' : ''} ${cls || ''}" data-tptab="${esc(k)}" title="${esc(tip)}">${label}${n != null ? ` <span class="n">${n}</span>` : ''}</button>`;
+    const sell = S.tpView === 'sell', tab = tpTab(), sub = tpSub();
+    const num = (n) => (sell || n == null ? '' : ` <span class="n">${n}</span>`);
     const fests = FESTIVALS.map((f) => [f, festDays(f)]).sort((x, y) => x[1] - y[1]);
-    $('#tp-tabs').innerHTML = btn('all', 'All', sell ? null : counts.all, 'Every idea')
-      + fests.map(([f, d]) => btn(f[0], `${f[1]} ${esc(f[0])} <span class="when">${festWhen(d)}</span>`, sell ? null : counts[f[0]] || 0,
-        `Prices usually peak ${festRange(f)}`, d === 0 ? 'live' : (counts[f[0]] || sell ? '' : 'empty'))).join('')
-      + btn('-', '📅 Other seasonal', sell ? null : counts['-'] || 0, 'Rises in the same weeks each year, outside a festival')
-      + (sell ? '' : btn('steady', '🔁 Steady flips', counts.steady, 'Buy/sell gap that has paid almost every week for six months'));
+    const live = fests.find(([, d]) => d === 0);
+    $('#tp-tabs').innerHTML = sell ? '' : [['all', 'All', counts.all, 'Every idea'],
+      ['season', `📅 Seasonal${live ? ` <span class="when">${live[0][1]} now</span>` : ''}`, counts.season, 'Buy ahead of a festival, sell into it'],
+      ['steady', '🔁 Steady flips', counts.steady, 'Buy/sell gap that has paid almost every week for six months']]
+      .map(([k, label, n, tip]) => `<button class="${tab === k ? 'on' : ''}" data-tptab="${k}" title="${esc(tip)}">${label}${num(n)}</button>`).join('');
+    const showSub = sell || tab === 'season';
+    $('#tp-subtabs').classList.toggle('hidden', !showSub);
+    if (!showSub) return;
+    const sb = (k, label, n, tip, cls) => `<button class="${sub === k ? 'on' : ''} ${cls || ''}" data-tpsub="${esc(k)}" title="${esc(tip)}">${label}${num(n)}</button>`;
+    $('#tp-subtabs').innerHTML = sb('all', 'All seasons', sell ? null : counts.season, 'Every seasonal idea')
+      + fests.map(([f, d]) => sb(f[0], `${f[1]} ${esc(f[0])} <span class="when">${festWhen(d)}</span>`, counts[f[0]] || 0,
+        `Prices usually peak ${festRange(f)}`, d === 0 ? 'live' : (sell || counts[f[0]] ? '' : 'empty'))).join('')
+      + sb('-', 'Other', counts['-'] || 0, 'Rises in the same weeks each year, outside a festival');
+    const on = $('#tp-subtabs .on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   // A line under the tabs saying where this festival is in its cycle.
   function festHead(tab) {
@@ -542,7 +576,7 @@
         <div class="top"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search">${o.fest ? `<span title="${esc(o.fest.n)}">${o.fest.e}</span> ` : ''}${esc(o.name)}</span>
           <span class="ob" data-ob="${o.id}"></span>
           <span class="roi" title="Profit per item after the 15% TP fees">+${Math.round(o.roi * 100)}%</span></div>
-        <div class="act" data-price="${o.buyAt}" data-sell="${o.exp}" data-profit="${o.profit}"
+        <div class="act" data-id="${o.id}" data-price="${o.buyAt}" data-sell="${o.exp}" data-profit="${o.profit}"
           data-when="${o.buyWin ? esc(weekRange(o.buyWin)) : 'now'}" data-sellwhen="${esc(weekRange(o.sellWin))}">🛒 Working out how many to buy…</div>
         ${planLine(o)}
         <div class="myord" data-my="${o.id}"></div>
@@ -557,6 +591,40 @@
           <a href="#" data-open="https://www.gw2bltc.com/en/item/${o.id}">gw2bltc chart</a>
           <a href="#" data-open="${esc(wikiURL(o.name))}">wiki</a></div>
       </div>`;
+  }
+  // Seasonal card: buy side and sell side next to each other, sized so you can sell what you buy.
+  function bigCardHTML(o, focus) {
+    return `<div class="tcard big ${focus && focus.id === o.id ? 'sel' : ''}" data-focus="${o.id}" data-fill="${o.id}" title="Click for the chart and details">
+      <div class="ch"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search">${o.fest ? o.fest.e : '📅'} ${esc(o.name)}</span>
+        <span class="ob" data-ob="${o.id}"></span><span class="roi" title="Profit per item after the 15% TP fees">+${Math.round(o.roi * 100)}%</span></div>
+      <div data-scard="${o.id}">${bigCardInner(o, freshFill(o))}</div></div>`;
+  }
+  function bigCardInner(o, fd) {
+    const z = fd ? seasonSize(o, fd) : null, p = o.plan && !o.plan.steady ? o.plan : null;
+    const qty = p ? p.qty : z ? z.qty : null;
+    const n = (x) => (x == null ? '…' : Math.round(x).toLocaleString());
+    const perDay = (x) => (x >= 10 ? Math.round(x).toLocaleString() : x.toFixed(1));
+    const buy = `<div class="side buy"><div class="sh when-buy">🛒 Buy ${o.buyWin ? weekRange(o.buyWin) : 'now'}</div>
+      <div class="big">${qty == null ? '…' : qty < 1 ? '—' : n(qty)}</div>
+      <div>max ${coins(o.buyAt)} each</div>
+      ${qty ? `<div class="muted">≈ ${coins(sv(qty * o.buyAt))} total</div>` : ''}
+      ${z ? `<div class="muted">~${perDay(z.buyDay)}/day fills over ~${z.buyDays}d</div>` : ''}</div>`;
+    const sell = `<div class="side sell"><div class="sh when-sell">🏷️ Sell ${weekRange(o.sureWin || o.sellWin)}</div>
+      <div class="big">~${coins(o.exp)}</div>
+      <div>safe ${coins(o.sure)} · peak ${weekRange(o.sellWin)}</div>
+      ${z ? `<div class="muted">~${perDay(z.sellDay)}/day you can sell · ${n(z.canSell)} in ~${z.sellDays}d</div>` : ''}
+      ${z && qty ? `<div class="muted">clears in ~${Math.max(1, Math.round(qty / Math.max(z.sellDay, 1e-9)))}d</div>` : ''}</div>`;
+    let bal = '';
+    if (z) {
+      const top = Math.max(z.canBuy, z.canSell, 1), pc = (x) => Math.min(100, (x / top) * 100).toFixed(1);
+      bal = `<div class="bal" title="Bar = what the sell window can absorb at today's sell rate. Green line = what you can buy. The marker is the ${Math.round(SELL_BUFFER * 100)}% safety stop.">
+        <div class="bar"><i class="cansell" style="width:${pc(z.canSell)}%"></i><i class="buf" style="left:${pc(z.safeSell)}%"></i><i class="canbuy" style="width:${pc(z.canBuy)}%"></i><i class="qty" style="left:${pc(qty || 0)}%"></i></div>
+        <div class="small muted">${qty < 1 ? '🛑 Sells too slowly to be worth it in this window.'
+          : z.limit === 'sell' ? `⚖️ Stop at <b>${n(qty)}</b>: ~${n(z.canSell)} should sell in the ~${z.sellDays}d window at today's rate; planning for ${Math.round(SELL_BUFFER * 100)}% of that leaves room if the season is slow${z.canBuy > z.canSell ? ` (you could buy ${n(z.canBuy)})` : ''}.`
+          : `⚖️ Buying is the limit: ~${n(z.canBuy)} in the buy window, the season could take ~${n(z.safeSell)} safely.`}${p && p.partial ? ' Budget covers part of it.' : ''}</div></div>`;
+    } else bal = `<div class="small muted">${fd === null && FILL[o.id] && FILL[o.id].none ? 'Not enough recent trades to size this; buy a small batch.' : 'Sizing from recent buy and sell rates…'}</div>`;
+    const prof = qty > 0 && z ? `<div class="cp">≈ <b class="pg">${coins(sv(p ? p.profit : z.profit))}</b> profit <span class="muted">· ${coins(sv(qty * (TAX * o.sure - o.buyAt)))} if it only reaches the safe price</span></div>` : '';
+    return `<div class="sides">${buy}<div class="arrow">→</div>${sell}</div>${bal}${prof}`;
   }
   // Compact card: how many to buy, then when to sell (holding) or "flip anytime", and the profit.
   function cardHTML(o, focus) {
@@ -850,8 +918,8 @@
     if (!S.apiKey) { box.innerHTML = '<p class="empty">Add an API key with the <b>tradingpost</b> and <b>inventories</b> permissions (Mastery tab → key) to see what you own.</p>'; return; }
     if (!MY) { box.innerHTML = myBusy ? '<p class="muted small">Checking what you own…</p>' : '<p class="empty">Couldn\'t read what you own (see the message above).</p>'; return; }
     const ids = [...new Set(Object.keys(MY.held).concat(Object.keys(MY.by).filter((id) => MY.by[id].sellQty)))].map(Number);
-    const tab = tpTab() === 'steady' ? 'all' : tpTab();
-    const rows = ids.map(seasonAdvice).filter(isSeasonal).filter((a) => tab === 'all' || tabOf(a.o) === tab).map((a) => Object.assign(a, {
+    const sub = tpSub();
+    const rows = ids.map(seasonAdvice).filter(isSeasonal).filter((a) => sub === 'all' || subOf(a.o) === sub).map((a) => Object.assign(a, {
       gain: Math.round(TAX * (a.listAt - Math.max(1, a.lowAsk - 1)) * a.have),
     }));
     const todo = rows.filter((a) => a.need).sort((x, y) => y.gain - x.gain), done = rows.filter((a) => !a.need);
@@ -863,7 +931,7 @@
         The <b>price window</b> runs up to the usual peak. Covers rises within ${hold} (the "I can hold for" setting).</div>
       ${MY.heldExact ? '' : '<div class="muted">Counts are estimated from your last 90 days of trades. Add <b>inventories</b> (and <b>characters</b>) to your key for exact counts.</div>'}
       ${total > 0 ? `<div>Listing everything below instead of selling today: ≈ <b class="pg">+${coins(total)}</b> after fees.</div>` : ''}</div>`;
-    if (!rows.length) { box.innerHTML = head + `<p class="empty">Nothing you own has a seasonal rise coming up${tab === 'all' ? '' : ' in this tab'}.</p>`; return; }
+    if (!rows.length) { box.innerHTML = head + `<p class="empty">Nothing you own has a seasonal rise coming up${sub === 'all' ? '' : ' in this tab'}.</p>`; return; }
     box.innerHTML = head
       + (todo.length ? `<h3 class="sellh">To list (${todo.length})</h3>` + todo.map(sellRowHTML).join('') : '')
       + (done.length ? `<h3 class="sellh">Listed, nothing to do (${done.length})</h3>` + done.map(sellRowHTML).join('') : '')
@@ -942,14 +1010,17 @@
   $('#tp-checks').addEventListener('change', (e) => { S.tpChecks = +e.target.value; store.save(); render(); });
   $('#tp-sort').addEventListener('change', (e) => { S.tpSort = e.target.value; store.save(); render(); });
   // older versions had multi-select chips for kind and festival: keep a single pick as the tab
+  // and the previous version had one tab per festival: that becomes Seasonal + its subtab
   if (!S.tpTab) {
     const f = S.tpFestSel || (S.tpFest ? [S.tpFest] : []), k = S.tpKindSel || (S.tpKind ? [S.tpKind] : []);
-    S.tpTab = f.length === 1 ? f[0] : k.length === 1 && k[0] === 'steady' ? 'steady' : 'all';
+    S.tpTab = f.length === 1 ? f[0] : k.length === 1 ? k[0] : 'all';
   }
+  if (!['all', 'season', 'steady'].includes(S.tpTab)) { S.tpSub = S.tpTab; S.tpTab = 'season'; }
   for (const k of ['tpKindSel', 'tpFestSel', 'tpKind', 'tpFest']) delete S[k];
   document.getElementById('tp').addEventListener('click', (e) => {
-    const t = e.target.closest('[data-tptab]'); if (!t) return;
-    S.tpTab = t.dataset.tptab; store.save();
+    const t = e.target.closest('[data-tptab]'), u = e.target.closest('[data-tpsub]'); if (!t && !u) return;
+    if (t) S.tpTab = t.dataset.tptab; else S.tpSub = u.dataset.tpsub;
+    store.save();
     if (S.tpView === 'sell') renderSell(); else render();
   });
   $('#tp-refresh').addEventListener('click', () => { refresh(false); loadMyOrders(); });

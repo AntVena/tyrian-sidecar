@@ -429,7 +429,7 @@ async function pool(items, n, fn) {
 }
 function status(msg) { $('#m-status').textContent = msg || ''; }
 
-const DEFS_VERSION = 5;   // 5: full insight routes + wiki images
+const DEFS_VERSION = 6;   // 5: full insight routes + wiki images · 6: route headings, waypoint IDs resolved
 const WIKI_API = 'https://wiki.guildwars2.com/api.php';
 
 // The wiki blocks cross-site browser requests, so in the app the native side fetches it.
@@ -460,6 +460,7 @@ function takeFiles(s) {
 // Strip wikitext down to readable plain text.
 function wikiPlain(s) {
   return takeFiles(s).text
+    .replace(/\{\{\s*waypoint\s*\|\s*(\d+)\s*\}\}/gi, (_, id) => { const w = WP && WP.find((x) => x.id === +id); return w ? w.n : 'the waypoint'; })
     .replace(/\{\{\s*[^{}|]+\|([^{}|]+)[^{}]*\}\}/g, '$1')   // {{waypoint|X}}, {{Point of interest|X}} -> X
     .replace(/\{\{[^{}]*\}\}/g, '')
     .replace(/\[\[(?:[^\]|]*\|)?([^\]]+)\]\]/g, '$1')
@@ -473,7 +474,7 @@ function wikiPlain(s) {
 let WP = null, wpLoading = null;
 function wpFromCache() {
   const c = BOOT.waypoints || (() => { try { return JSON.parse(localStorage.getItem('gw2c.wp') || 'null'); } catch { return null; } })();
-  return c && c.v === 1 && c.list && c.list.length ? c.list.map(([n, m, x, y, l]) => ({ n, m, c: [x, y], l })) : null;
+  return c && c.v === 2 && c.list && c.list.length ? c.list.map(([n, m, x, y, l, id]) => ({ n, m, c: [x, y], l, id })) : null;
 }
 async function loadWaypoints(force) {
   if (WP && !force) return WP;
@@ -488,12 +489,12 @@ async function loadWaypoints(force) {
           for (const m of Object.values(r.maps || {}))
             for (const p of Object.values(m.points_of_interest || {}))
               if (p.type === 'waypoint' && p.name && !seen.has(p.chat_link)) {
-                seen.add(p.chat_link); wps.push({ n: p.name, m: m.name, c: p.coord, l: p.chat_link });
+                seen.add(p.chat_link); wps.push({ n: p.name, m: m.name, c: p.coord, l: p.chat_link, id: p.id });
               }
       } catch (e) { console.warn('waypoints floor ' + fl, e); }
     }
     if (wps.length) {
-      const payload = JSON.stringify({ v: 1, ts: Date.now(), list: wps.map((w) => [w.n, w.m, Math.round(w.c[0]), Math.round(w.c[1]), w.l]) });
+      const payload = JSON.stringify({ v: 2, ts: Date.now(), list: wps.map((w) => [w.n, w.m, Math.round(w.c[0]), Math.round(w.c[1]), w.l, w.id]) });
       BOOT.waypoints = JSON.parse(payload);
       if (hasNative) native('saveCache', { name: 'waypoints', data: payload });
       else try { localStorage.setItem('gw2c.wp', payload); } catch {}
@@ -555,7 +556,7 @@ async function addInsightLocations(insights) {
       if (gt) {
         const sect = gt.split(/\n==[^=]/)[0];
         const w = sect.match(/\{\{\s*waypoint\s*\|([^}|]+)/i);
-        if (w) wpName = w[1].trim();
+        if (w) { wpName = w[1].trim(); if (/^\d+$/.test(wpName)) { const x = wps.find((p) => p.id === +wpName); wpName = x ? x.n : ''; } }
         d.route = sectionLines(sect);
       }
       const notes = txt.split(/==\s*Notes\s*==/i)[1];
@@ -579,8 +580,8 @@ const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 // A wiki section as [depth, text] lines: depth = how many bullets it had (0 = plain paragraph).
 function sectionLines(sect) {
   return takeFiles(sect.replace(/<gallery[^>]*>[\s\S]*?<\/gallery>/gi, '')).text.split('\n')
-    .map((l) => [(l.match(/^[*#]+/) || [''])[0].length, wikiPlain(l)])
-    .filter(([, t]) => t.length > 3 && !/^\{\{|^\}\}/.test(t));
+    .map((l) => { const h = l.match(/^\s*(={2,6})\s*(.*?)\s*\1\s*$/); return h ? [-h[1].length, wikiPlain(h[2])] : [(l.match(/^[*#]+/) || [''])[0].length, wikiPlain(l)]; })
+    .filter(([dep, t]) => (dep < 0 ? t.length > 0 : t.length > 3) && !/^\{\{|^\}\}/.test(t));
 }
 // The screenshots / map crops on an insight page: [[File:...]] links, <gallery> lines and infobox images.
 // Icons are left out. At most 4, map first.
@@ -641,7 +642,7 @@ const imgObserver = new IntersectionObserver((entries) => {
 // only IDs that weren't there before (a new release) are downloaded and checked.
 function cachedDefs() {
   const c = CACHE['mastery-defs'];
-  return c && (c.v === DEFS_VERSION || c.v === 4) && c.list && c.list.length ? c : null;
+  return c && c.v >= 4 && c.v <= DEFS_VERSION && c.list && c.list.length ? c : null;
 }
 // A v4 list is fine to show at once; only its insights need the wiki again (full route + images).
 async function upgradeDefs(c) {
@@ -870,7 +871,8 @@ function insightHTML(d) {
 // v4 lists kept routes as plain strings; v5 as [depth, text]
 function routeHTML(lines) {
   return '<div class="route">' + lines.map((l) => (typeof l === 'string' ? [0, l] : l))
-    .map(([dep, t]) => `<div class="rl d${Math.min(dep, 3)}">${esc(t)}</div>`).join('') + '</div>';
+    .map(([dep, t]) => { const h = String(t).match(/^(={2,6})\s*(.*?)\s*=+$/); if (h) { dep = -h[1].length; t = h[2]; } return [dep, t]; })
+    .map(([dep, t]) => (dep < 0 ? `<div class="rh h${Math.min(-dep, 5)}">${esc(t)}</div>` : `<div class="rl d${Math.min(dep, 3)}">${esc(t)}</div>`)).join('') + '</div>';
 }
 function shotsHTML(d) {
   const imgs = d.imgs || []; if (!imgs.length) return '';

@@ -16,7 +16,6 @@
   S.craftRoot = S.craftRoot || EXORDIUM;
   S.craftQty = S.craftQty || 1;
   S.craftAlt = S.craftAlt || {};   // item id -> which recipe to use when there are several
-  let trail = [S.craftRoot];       // focus path, root first
   let R = null;                    // {v, items:{key:{n,i,b,cur}}, rec:{key:[{src,out,ins:[{id,n}]}]}, wiki:{name:key|0}}
   let OWN = null, PRICE = {}, busy = false;
   const box = $('#craft-body'), st = (m) => { $('#c-status').textContent = m || ''; };
@@ -185,71 +184,71 @@
     return walk(root, qty, []);
   }
   const leaves = (n) => n.kids.length ? n.kids.reduce((a, k) => a + leaves(k), 0) : 1;
-  const depth = (n) => n.kids.length ? 1 + Math.max(...n.kids.map(depth)) : 0;
+  const height = (n) => n.kids.length ? 1 + Math.max(...n.kids.map(height)) : 0;
   const nm = (id) => (R.items[id] && R.items[id].n) || ('Item ' + id);
   const icon = (id) => R.items[id] && R.items[id].i ? `<img class="ci" src="${esc(R.items[id].i)}" alt="" loading="lazy">` : '';
   const price = (id) => PRICE[id] || null;
+  const num = (n) => n.toLocaleString();
 
-  function cell(n, span, isRoot) {
-    const it = R.items[n.id] || {}, p = price(n.id), alts = (R.rec[n.id] || []).length;
-    let cls, line;
-    if (n.rem === 0) { cls = 'done'; line = `✓ Have ${n.need.toLocaleString()}`; }
-    else if (n.ready) { cls = 'ready'; line = `⚒ Ready: craft ${n.crafts > 1 ? n.crafts + '×' : ''}`; }
-    else if (n.kids.length) { cls = 'need'; line = `Need ${n.rem.toLocaleString()}` + (n.have ? ` <span class="muted">(have ${n.have})</span>` : ''); }
-    else { cls = 'get'; line = `🛒 Get ${n.rem.toLocaleString()}` + (n.have ? ` <span class="muted">(have ${n.have})</span>` : ''); }
-    const how = n.r ? `${esc(n.r.src)}${n.r.out > 1 ? ` · makes ${n.r.out}` : ''}`
-      : n.rem && !n.kids.length ? (p ? `≈ ${coins(p.sell * n.rem)} to buy${n.cheaper ? ', cheaper than crafting' : ''}` : it.cur ? 'Wallet currency' : 'Not on the TP') : '';
-    const alt = alts > 1 && n.r ? ` <button class="link calt" data-calt="${n.id}" title="This item has ${alts} recipes">↻ other recipe</button>` : '';
-    const focus = n.kids.length && !isRoot ? ` data-cfocus="${n.id}" title="Show only ${esc(nm(n.id))}"` : '';
-    return `<td class="cn ${cls}"${span > 1 ? ` rowspan="${span}"` : ''}${focus}><div class="cn-in">
-      <div class="cn-h">${icon(n.id)}<span class="cn-n">${esc(nm(n.id))}</span></div>
-      <div class="cn-q">${line}</div>${how || alt ? `<div class="cn-s">${how}${alt}</div>` : ''}
-      ${!n.kids.length && n.rem ? `<div class="cn-s"><button class="link" data-ccopy="${esc(nm(n.id))}" title="Copy the name for the TP search">⧉ copy</button> <a href="#" data-open="${esc(wikiURL(nm(n.id)))}">how to get</a></div>` : ''}</div></td>`;
+  // The "cooking for engineers" table: every raw material in the first column, one line each; each
+  // step is a short instruction in the column of its height (how many steps sit under it), spanning
+  // the rows of its inputs, so the finished item is the last column.
+  function ingCell(n) {
+    const name = esc(nm(n.id));
+    const txt = n.rem === 0 ? `✓ ${num(n.need)} ${name}`
+      : `<b>${num(n.rem)}</b> ${name}${n.have ? ` <span class="muted">(have ${num(n.have)})</span>` : ''}`;
+    return `<td class="ing${n.rem ? '' : ' done'}" data-ccopy="${name}" title="${n.rem ? 'Click to copy the name for the TP search' : 'You have enough'}">${txt}</td>`;
+  }
+  function stepCell(n, col) {
+    const r = n.r, verb = r.src === 'Mystic Forge' ? 'Forge' : r.src === 'Vendor exchange' ? 'Exchange for' : 'Craft';
+    // Forge promotions (e.g. planks from logs) aren't real alternatives to a crafting recipe.
+    const alts = (R.rec[n.id] || []).filter((x) => (x.src === 'Mystic Forge') === (r.src === 'Mystic Forge')).length;
+    const disc = r.src.match(/^(.*?)\s*(\d+)$/), parts = disc ? disc[1].split(' / ') : [];
+    const where = parts.length > 2 ? `<span title="${esc(r.src)}">${esc(parts[0])} +${parts.length - 1} more, ${disc[2]}</span>` : esc(r.src);
+    return `<td class="step${n.ready ? ' ready' : ''}" rowspan="${leaves(n)}" style="--c:${col}"><div class="cn-in">
+      ${n.ready ? '⚒ ' : ''}${verb} ${n.rem > 1 ? num(n.rem) + ' ' : ''}<b>${esc(nm(n.id))}</b>${n.have ? ` <span class="muted">(have ${num(n.have)})</span>` : ''}
+      <div class="cn-s">${n.ready ? 'Ready: you have every input · ' : ''}${where}${r.out > 1 ? ` · makes ${r.out} each` : ''}${alts > 1
+        ? ` · <button class="link" data-calt="${n.id}" title="${alts} ways to make this">other recipe</button>` : ''}</div></div></td>`;
   }
   function tableHTML(root) {
-    const D = depth(root), rows = [];
-    const emit = (n, d, starts) => {
-      if (!n.kids.length) {
-        rows.push((D - d ? `<td class="pad" colspan="${D - d}"></td>` : '') + cell(n, 1, d === 0) + starts.map((a) => cell(a.n, a.span, a.n === root)).join(''));
-        return;
-      }
-      n.kids.forEach((k, i) => emit(k, d + 1, i === 0 ? [{ n, span: leaves(n) }, ...starts] : []));
+    const rows = [];
+    const gap = (w, h) => w > 0 ? `<td class="gap" colspan="${w}"${h > 1 ? ` rowspan="${h}"` : ''}></td>` : '';
+    const emit = (n, parentH, after) => {
+      const h = height(n), seg = (n.kids.length ? stepCell(n, h) : ingCell(n)) + gap(parentH - h - 1, leaves(n)) + after;
+      if (!n.kids.length) { rows.push(seg); return; }
+      n.kids.forEach((k, i) => emit(k, h, i === 0 ? seg : ''));
     };
-    emit(root, 0, []);
+    emit(root, height(root) + 1, '');
     return `<div class="ctable-wrap"><table class="ctable"><tbody>${rows.map((r) => `<tr>${r}</tr>`).join('')}</tbody></table></div>`;
   }
-  // Everything still to get, merged by item: what to buy (with cost) and what to earn.
-  function shopHTML(root) {
-    const get = {}, ready = [];
-    const walk = (n) => {
-      if (n.ready) ready.push(n);
-      if (!n.kids.length && n.rem) get[n.id] = (get[n.id] || 0) + n.rem;
-      n.kids.forEach(walk);
-    };
+  // "Missing something?": everything still to get, merged by item, with what buying it costs.
+  function missingHTML(root) {
+    const get = {};
+    const walk = (n) => { if (!n.kids.length && n.rem) get[n.id] = (get[n.id] || 0) + n.rem; n.kids.forEach(walk); };
     walk(root);
     const buy = [], earn = [];
     for (const [id, n] of Object.entries(get)) (price(id) ? buy : earn).push({ id, n });
+    if (!buy.length && !earn.length) return '';
     buy.sort((a, b) => price(b.id).sell * b.n - price(a.id).sell * a.n);
     const now = buy.reduce((a, x) => a + price(x.id).sell * x.n, 0), ord = buy.reduce((a, x) => a + (price(x.id).buy + 1) * x.n, 0);
-    const list = (xs, f) => xs.length <= 10 ? `<ul>${xs.map(f).join('')}</ul>`
-      : `<ul>${xs.slice(0, 8).map(f).join('')}</ul><details><summary class="small">Show ${xs.length - 8} more</summary><ul>${xs.slice(8).map(f).join('')}</ul></details>`;
-    const li = (x, extra) => `<li>${icon(x.id)}<span class="cs-n">${x.n.toLocaleString()} × ${esc(nm(x.id))}</span>${extra}</li>`;
-    if (root.rem === 0) return `<div class="cshop"><p class="cdone">✓ You have ${esc(nm(root.id))}${root.need > 1 ? ` ×${root.need}` : ''}. Nothing left to craft.</p></div>`;
-    return `<div class="cshop">
-      ${ready.length ? `<section><h3>⚒ Ready to craft <span class="muted small">you have every input</span></h3>${list(ready, (n) => li({ id: n.id, n: n.rem }, `<span class="muted small">${esc(n.r.src)}</span>`))}</section>` : ''}
-      ${buy.length ? `<section><h3>🛒 Buy on the TP <span class="muted small">${coins(now)} now · ~${coins(ord)} with buy orders</span></h3>
-        ${list(buy, (x) => li(x, `<span class="small">${coins(price(x.id).sell * x.n)}</span>`))}</section>` : ''}
-      ${earn.length ? `<section><h3>🎯 Earn or collect <span class="muted small">not sold on the TP</span></h3>
-        ${list(earn, (x) => li(x, `<a href="#" class="small" data-open="${esc(wikiURL(nm(x.id)))}">how to get</a>`))}</section>` : ''}
-    </div>`;
+    const li = (x, extra) => `<li>${icon(x.id)}<span class="cs-n"><b>${num(x.n)}</b> ${esc(nm(x.id))}</span>${extra}</li>`;
+    return `<details class="cmiss"${S.craftMissOpen ? ' open' : ''}><summary>Missing something?
+        <span class="muted">${buy.length ? `${buy.length} to buy, ${coins(now)}` : ''}${buy.length && earn.length ? ' · ' : ''}${earn.length ? `${earn.length} to earn` : ''}</span></summary>
+      ${buy.length ? `<h3>🛒 Buy on the TP <span class="muted small">${coins(now)} now · ~${coins(ord)} with buy orders</span></h3>
+        <ul>${buy.map((x) => li(x, `<span class="small">${coins(price(x.id).sell * x.n)}</span>`)).join('')}</ul>` : ''}
+      ${earn.length ? `<h3>🎯 Earn or collect <span class="muted small">not sold on the TP</span></h3>
+        <ul>${earn.map((x) => li(x, `<a href="#" class="small" data-open="${esc(wikiURL(nm(x.id)))}">how to get</a>`)).join('')}</ul>` : ''}
+    </details>`;
   }
 
   function render() {
-    const id = trail[trail.length - 1], qty = trail.length === 1 ? S.craftQty : 1;
-    const root = build(id, qty);
-    $('#c-trail').innerHTML = trail.map((t, i) => i === trail.length - 1 ? `<b>${esc(nm(t))}</b>`
-      : `<button class="link" data-ctrail="${i}">${esc(nm(t))}</button>`).join(' › ');
-    box.innerHTML = shopHTML(root) + (root.rem ? tableHTML(root) : '');
+    const root = build(S.craftRoot, S.craftQty);
+    box.innerHTML = root.rem === 0
+      ? `<p class="cdone">✓ You have ${esc(nm(root.id))}${root.need > 1 ? ` ×${root.need}` : ''}. Nothing left to craft.</p>`
+      : !root.kids.length ? `<p class="muted">${esc(nm(root.id))} has no recipe on the wiki.</p>`
+      : missingHTML(root) + tableHTML(root);
+    const d = box.querySelector('.cmiss');
+    if (d) d.addEventListener('toggle', () => { S.craftMissOpen = d.open; store.save(); });
     st(OWN ? OWN.note : '');
   }
 
@@ -260,7 +259,7 @@
       if (full) { R = { v: CV, items: {}, rec: {}, wiki: {} }; }
       st('Counting what you own…');
       OWN = await loadOwned().catch((e) => ({ held: {}, note: 'Could not read your account: ' + e.message }));
-      await resolveTree(trail[0], S.craftQty);
+      await resolveTree(S.craftRoot, S.craftQty);
       PRICE = {};
       await loadPrices(Object.keys(R.items));
       render();
@@ -277,20 +276,19 @@
     await resolveNames([name.trim()]);
     const id = R.wiki[name.trim()];
     if (!id || isCur(id)) { st(`Couldn't find an item called “${name}” on the wiki.`); return; }
-    S.craftRoot = id; store.save(); trail = [id];
+    S.craftRoot = id; store.save();
     await refresh(false);
   }
 
   $('#craft').addEventListener('click', (e) => {
-    const f = e.target.closest('[data-cfocus]'), t = e.target.closest('[data-ctrail]'), a = e.target.closest('[data-calt]'), c = e.target.closest('[data-ccopy]');
-    if (c) { e.stopPropagation(); copyText(c.dataset.ccopy); return; }
-    if (e.target.closest('a,[data-open]')) return;
-    if (a) {
-      const id = a.dataset.calt; S.craftAlt[id] = ((S.craftAlt[id] || 0) + 1) % R.rec[id].length; store.save();
-      refresh(false); return;
+    const a = e.target.closest('[data-calt]'), c = e.target.closest('[data-ccopy]');
+    if (a) {   // next recipe of the same kind (crafting or forge)
+      const id = a.dataset.calt, rs = R.rec[id], cur = pick(id), forge = (x) => x.src === 'Mystic Forge';
+      let i = rs.indexOf(cur);
+      do i = (i + 1) % rs.length; while (forge(rs[i]) !== forge(cur));
+      S.craftAlt[id] = i; store.save(); refresh(false);
     }
-    if (f) { trail.push(isCur(f.dataset.cfocus) ? f.dataset.cfocus : +f.dataset.cfocus); render(); $('#craft').scrollIntoView(); return; }
-    if (t) { trail = trail.slice(0, +t.dataset.ctrail + 1); render(); }
+    else if (c && !c.classList.contains('done')) copyText(c.dataset.ccopy);
   });
   $('#c-go').addEventListener('click', () => setTarget($('#c-target').value));
   $('#c-target').addEventListener('keydown', (e) => { if (e.key === 'Enter') setTarget(e.target.value); });

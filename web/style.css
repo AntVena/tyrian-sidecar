@@ -353,33 +353,25 @@ button.link.ver:hover { color: var(--accent); }
 .update-bar button:not(.link) { padding: 2px 10px; margin-left: 4px; }
 .update-bar .bad { color: #ffb3a0; margin-top: 2px; }
 
-/* ---- Crafting: recipe table (inputs left, finished item right) ---- */
-.ctrail { margin: 4px 0 8px; }
+/* ---- Crafting: recipe table in the Cooking For Engineers format (materials left, finished item right) ---- */
 .ctable-wrap { margin: 8px 0; }   /* no overflow box: it would stop the sticky step labels */
-.ctable { border-collapse: separate; border-spacing: 3px; }
-.ctable td { vertical-align: top; }
+.ctable { border-collapse: collapse; background: var(--panel); }
+.ctable td { border: 1px solid var(--line); padding: 3px 8px; vertical-align: top; }
+.ctable .ing { white-space: nowrap; cursor: copy; }
+.ctable .ing b { font-variant-numeric: tabular-nums; }
+.ctable .ing:hover { background: var(--panel-2); }
+.ctable .ing.done { color: var(--muted); cursor: default; }
+.ctable .gap { background: var(--panel); }
+.ctable .step { min-width: 120px; max-width: 190px; padding: 5px 8px;
+  background: color-mix(in srgb, var(--accent) calc(6% + var(--c) * 3%), var(--panel)); }
+.ctable .step.ready { box-shadow: inset 3px 0 0 var(--accent); }
 .cn-in { position: sticky; top: 48px; }   /* a tall step keeps its label in view while you scroll its inputs */
-.ctable td.pad { background: none; }
-.cn { min-width: 120px; max-width: 180px; padding: 5px 7px; background: var(--panel); border: 1px solid var(--line);
-  border-left: 3px solid var(--line); border-radius: 6px; }
-.cn[data-cfocus] { cursor: pointer; }
-.cn[data-cfocus]:hover { background: var(--panel-2); }
-.cn-h { display: flex; align-items: center; gap: 5px; }
-.cn-n { font-weight: 600; }
-.ci { width: 22px; height: 22px; border-radius: 3px; flex: none; }
-.cn-q { margin-top: 2px; }
-.cn-s { font-size: 11px; color: var(--muted); margin-top: 1px; }
-.cn.done { border-left-color: var(--good); opacity: .75; }
-.cn.done .cn-q { color: var(--good); }
-.cn.ready { border-left-color: var(--accent); }
-.cn.ready .cn-q { color: var(--accent); font-weight: 600; }
-.cn.get { border-left-color: var(--accent-2); }
-.cshop { display: grid; gap: 8px; }
-.cshop section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
-.cshop h3 { margin: 2px 0 4px; font-size: 13px; }
-.cshop ul { list-style: none; margin: 0; padding: 0; columns: 2 220px; column-gap: 16px; }
-.cshop li { display: flex; align-items: center; gap: 6px; padding: 2px 0; break-inside: avoid; }
-.cshop li .ci { width: 18px; height: 18px; }
+.cn-s { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.ci { width: 18px; height: 18px; border-radius: 3px; flex: none; }
+.cmiss { margin: 4px 0 8px; }
+.cmiss summary { cursor: pointer; color: var(--accent); }
+.cmiss h3 { margin: 8px 0 4px; font-size: 13px; }
+.cmiss ul { list-style: none; margin: 0; padding: 0; columns: 2 220px; column-gap: 16px; }
+.cmiss li { display: flex; align-items: center; gap: 6px; padding: 2px 0; break-inside: avoid; }
 .cs-n { flex: 1; }
-.cshop details summary { cursor: pointer; color: var(--accent); margin: 2px 0; }
 .cdone { color: var(--good); font-weight: 600; }

@@ -50,21 +50,19 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
       - run: rustup target add aarch64-linux-android
+      # the runner's own variables aren't in the env context, so pass the NDK on from the shell
+      - run: echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
         with: { key: android }
       - run: npm ci
         working-directory: app
       - name: Generate the Android project
         working-directory: app
-        env:
-          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: |
           npx tauri android init --ci
           ./android-setup.sh
       - name: Build (arm64, release)
         working-directory: app
-        env:
-          NDK_HOME: ${{ env.ANDROID_NDK_LATEST_HOME }}
         run: npx tauri android build --apk --target aarch64 --ci
       # Signed with the ANDROID_KEYSTORE secret when there is one, so each build installs over
       # the last. Without it a throwaway key is used: uninstall the old build first.

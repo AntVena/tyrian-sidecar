@@ -3,11 +3,12 @@
    recipetables.com: raw materials on the left, each crafting step spanning the rows of its inputs,
    the finished item on the right. What you already own (bank, material storage, shared slots, bags,
    wallet) is taken off first, so finished steps fold away and the table shrinks as you progress.
-   Recipes: the official API for discipline recipes; Mystic Forge recipes aren't in the API, so for
-   account-bound items without one we read the {{Recipe}} blocks on the item's wiki page. */
+   Recipes come from the wiki's structured data, which has crafting and Mystic Forge recipes with
+   ingredient ids (the API has no forge recipes and can only look up one item at a time). The API is
+   used for what it alone knows: names/icons, what you own, and prices. */
 'use strict';
 (() => {
-  const CV = 1;                    // recipe cache version
+  const CV = 3;                    // recipe cache version
   const EXORDIUM = 90551;
   const MAX_DEPTH = 12;
   // Bound materials whose wiki forge recipes are gambles or detours, not how you'd get them.
@@ -31,13 +32,14 @@
   const isCur = (k) => String(k)[0] === 'c';
 
   async function itemInfo(keys) {
-    const items = keys.filter((k) => !isCur(k) && !R.items[k]), curs = keys.filter((k) => isCur(k) && !R.items[k]);
+    const items = keys.filter((k) => typeof k === 'number' && !R.items[k]), curs = keys.filter((k) => isCur(k) && !R.items[k]);
     for (let i = 0; i < items.length; i += 150) {
       for (const it of await getJSON(`${API}/items?ids=${items.slice(i, i + 150).join(',')}`).catch(() => [])) {
         const f = it.flags || [];
         R.items[it.id] = { n: it.name, i: it.icon, b: f.includes('AccountBound') || f.includes('SoulbindOnAcquire') };
       }
     }
+    for (const k of keys) if (!R.items[k] && NAMES[k]) R.items[k] = { n: NAMES[k], b: true };
     if (curs.length) {
       for (const c of await getJSON(`${API}/currencies?ids=${curs.map((k) => k.slice(1)).join(',')}`).catch(() => []))
         R.items['c' + c.id] = { n: c.name, i: c.icon, b: true, cur: true };
@@ -59,22 +61,6 @@
     }
     return out;
   }
-  // Mystic Forge recipes on a wiki page -> [{src, out, ins:[{name, n}]}]
-  function forgeRecipes(text) {
-    const out = [];
-    for (const m of text.matchAll(/\{\{\s*recipe\s*\n([\s\S]*?)\n\}\}/gi)) {
-      const f = {};
-      for (const l of m[1].split('\n')) { const kv = l.match(/^\s*\|\s*([\w ]+?)\s*=\s*(.*?)\s*$/); if (kv) f[kv[1].toLowerCase()] = kv[2]; }
-      if (!/mystic forge/i.test(f.source || '')) continue;
-      const ins = [];
-      for (let k = 1; k <= 8; k++) {
-        const g = (f['ingredient' + k] || '').match(/^(\d+)\s+(.+)$/);
-        if (g) ins.push({ name: wikiPlain(g[2]), n: +g[1] });
-      }
-      if (ins.length) out.push({ src: 'Mystic Forge', out: +(f.quantity || 1) || 1, ins });
-    }
-    return out;
-  }
   // Item names -> ids, read from the infobox on each name's wiki page (currencies become 'c<id>').
   async function resolveNames(names) {
     const need = [...new Set(names)].filter((n) => !(n in R.wiki));
@@ -86,43 +72,62 @@
     }
   }
 
-  // Look up recipes for these items: API first; for bound items without one, the wiki's Mystic Forge recipes.
+  // Recipes from the wiki's structured data (Semantic MediaWiki): every crafting and Mystic Forge
+  // recipe with its ingredient ids. The wiki refuses OR-queries over ~12 items, so batches of 10 go in parallel.
+  const NAMES = {};                // ingredient id -> wiki name, for anything the items API doesn't know
   async function recipes(keys) {
-    const todo = keys.filter((k) => !isCur(k) && !NO_EXPAND.has(k) && !String(k).startsWith('w:') && !(k in R.rec));
-    if (!todo.length) return;
-    await pool(todo, 6, async (id) => {
-      const ids = await getJSON(`${API}/recipes/search?output=${id}`).catch(() => []);
-      const rs = ids.length ? await getJSON(`${API}/recipes?ids=${ids.join(',')}`).catch(() => []) : [];
-      R.rec[id] = rs.map((r) => ({
-        src: r.disciplines.join(' / ') + ' ' + r.min_rating, out: r.output_item_count || 1,
-        ins: r.ingredients.filter((x) => (x.type || 'Item') !== 'GuildUpgrade')
-          .map((x) => ({ id: x.type === 'Currency' ? 'c' + x.id : (x.item_id || x.id), n: x.count })),
-      }));
+    const todo = keys.filter((k) => typeof k === 'number' && !NO_EXPAND.has(k) && !(k in R.rec));
+    const batches = [];
+    for (let i = 0; i < todo.length; i += 10) batches.push(todo.slice(i, i + 10));
+    await pool(batches, 4, async (part) => {
+      const got = {};
+      for (let off = 0; ;) {
+        const q = `[[Has context::Recipe]][[Has output game id::${part.join('||')}]]|?Has output game id|?Has output quantity`
+          + `|?Has recipe source|?Requires discipline|?Requires rating|?Has ingredient with id|limit=500|offset=${off}`;
+        const j = await wikiJSON(WIKI_API + '?action=ask&format=json&origin=*&query=' + encodeURIComponent(q));
+        const err = j.error || (j.query && j.query.errors && j.query.errors.length && j.query.errors);
+        if (err) throw new Error('wiki recipe query failed');   // don't cache "no recipe" for a refused query
+        for (const [key, v] of Object.entries((j.query && j.query.results) || {})) {
+          const p = v.printouts, one = (k) => (p[k] || [])[0];
+          const ins = (p['Has ingredient with id'] || []).map((x) => {
+            const f = (k) => x[k] && x[k].item[0], name = f('Has ingredient name');
+            const id = f('Has ingredient id') || 'w:' + (name ? name.fulltext : '?');
+            if (name) NAMES[id] = name.fulltext;
+            return { at: f('Has ingredient index') || 0, id, n: f('Has ingredient quantity') || 1 };
+          }).sort((x, y) => x.at - y.at).map(({ id, n }) => ({ id, n }));
+          const from = one('Has recipe source') || '', forge = /mystic forge/i.test(from);
+          const disc = (p['Requires discipline'] || []).map((d) => d.fulltext).join(' / ');
+          (got[one('Has output game id')] = got[one('Has output game id')] || []).push({
+            // 'Other' is the wiki's stand-in for "traded in at a vendor" (e.g. 250 Shard of Glory)
+            src: forge ? 'Mystic Forge' : /^other$/i.test(from) ? 'Vendor exchange' : `${disc || from || 'Crafted'} ${one('Requires rating') || ''}`.trim(),
+            out: one('Has output quantity') || 1, ins, forge, at: +(key.match(/(\d+)$/) || [0, 0])[1],
+          });
+        }
+        if (!j['query-continue-offset']) break;
+        off = j['query-continue-offset'];
+      }
+      // Crafting-station recipes first; forge ones (often promotions) are the alternatives.
+      for (const id of part) R.rec[id] = (got[id] || []).sort((x, y) => x.forge - y.forge || x.at - y.at).map(({ src, out, ins }) => ({ src, out, ins }));
     });
-    const forge = todo.filter((id) => !R.rec[id].length && R.items[id] && R.items[id].b);
-    if (!forge.length) return;
-    const pages = await wikiPages(forge.map((id) => R.items[id].n));
-    const found = forge.map((id) => [id, forgeRecipes(pages[R.items[id].n] || '')]);
-    await resolveNames(found.flatMap(([, rs]) => rs.flatMap((r) => r.ins.map((x) => x.name))));
-    for (const [id, rs] of found) {
-      R.rec[id] = rs.map((r) => ({ src: r.src, out: r.out, ins: r.ins.map((x) => ({ id: R.wiki[x.name] || 'w:' + x.name, n: x.n })) }))
-;
-      for (const r of R.rec[id]) for (const x of r.ins) if (String(x.id).startsWith('w:')) R.items[x.id] = { n: x.id.slice(2), b: true };
-    }
   }
 
   const pick = (id) => { const rs = (!NO_EXPAND.has(id) && R.rec[id]) || []; return rs.length ? rs[Math.min(S.craftAlt[id] || 0, rs.length - 1)] : null; };
-  // Walk the recipe tree breadth-first, fetching names and recipes one level at a time.
-  async function resolveTree(root) {
-    let level = [root]; const seen = new Set();
-    for (let d = 0; level.length && d < MAX_DEPTH; d++) {
-      level = level.filter((k) => !seen.has(k)); level.forEach((k) => seen.add(k));
-      st(`Reading recipes… (step ${d + 1})`);
-      await itemInfo(level);
-      await recipes(level);
-      level = [...new Set(level.flatMap((k) => { const r = pick(k); return r ? r.ins.map((x) => x.id) : []; }))];
-      await itemInfo(level);
+  // Fetch recipes only for steps you still need (after what you own), one tree level per round.
+  async function resolveTree(root, qty) {
+    await itemInfo([root]);
+    for (let d = 0; d < MAX_DEPTH; d++) {
+      const open = new Set();
+      const find = (n) => { if (!n.kids.length && n.rem > 0 && typeof n.id === 'number' && !NO_EXPAND.has(n.id) && !(n.id in R.rec)) open.add(n.id); n.kids.forEach(find); };
+      find(build(root, qty, true));
+      if (!open.size) break;
+      st(`Reading recipes… (level ${d + 1})`);
+      await recipes([...open]);
     }
+    // Names, icons and tradeability for everything in the tree, in one go.
+    const all = new Set(); const add = (n) => { all.add(n.id); n.kids.forEach(add); };
+    add(build(root, qty, true));
+    for (const id of all) for (const r of R.rec[id] || []) for (const x of r.ins) all.add(x.id);
+    await itemInfo([...all]);
     saveR();
   }
 
@@ -133,20 +138,18 @@
     const tok = await getJSON(`${API}/tokeninfo?access_token=${k}`);
     const p = tok.permissions || [];
     const miss = ['inventories', 'characters', 'wallet'].filter((x) => !p.includes(x));
-    if (p.includes('inventories')) {
-      const [bank, mats, shared] = await Promise.all(['bank', 'materials', 'inventory'].map((x) => getJSON(`${API}/account/${x}?access_token=${k}`).catch(() => [])));
-      for (const sl of [...bank, ...mats, ...shared]) if (sl) add(sl.id, sl.count);
-      const deliv = await getJSON(`${API}/commerce/delivery?access_token=${k}`).catch(() => null);
-      for (const it of (deliv && deliv.items) || []) add(it.id, it.count);
+    const get = (path) => getJSON(`${API}${path}${path.includes('?') ? '&' : '?'}access_token=${k}`).catch(() => null);
+    const inv = p.includes('inventories'), chars = inv && p.includes('characters');
+    const [bank, mats, shared, deliv, cs, wallet] = await Promise.all([
+      inv && get('/account/bank'), inv && get('/account/materials'), inv && get('/account/inventory'),
+      inv && get('/commerce/delivery'), chars && get('/characters?ids=all'), p.includes('wallet') && get('/account/wallet')]);
+    for (const sl of [...(bank || []), ...(mats || []), ...(shared || [])]) if (sl) add(sl.id, sl.count);
+    for (const it of (deliv && deliv.items) || []) add(it.id, it.count);
+    for (const c of cs || []) {
+      for (const bag of c.bags || []) if (bag) for (const sl of bag.inventory || []) if (sl) add(sl.id, sl.count);
+      for (const eq of c.equipment || []) if (eq) add(eq.id, 1);
     }
-    if (p.includes('characters') && p.includes('inventories')) {
-      const chars = await getJSON(`${API}/characters?ids=all&access_token=${k}`).catch(() => []);
-      for (const c of chars) {
-        for (const bag of c.bags || []) if (bag) for (const sl of bag.inventory || []) if (sl) add(sl.id, sl.count);
-        for (const eq of c.equipment || []) if (eq) add(eq.id, 1);
-      }
-    }
-    if (p.includes('wallet')) for (const w of await getJSON(`${API}/account/wallet?access_token=${k}`).catch(() => [])) add('c' + w.id, w.value);
+    for (const w of wallet || []) add('c' + w.id, w.value);
     return { held, note: miss.length ? `Your key lacks ${miss.join(', ')}, so some of what you own isn't counted.` : '' };
   }
   async function loadPrices(keys) {
@@ -162,7 +165,7 @@
   // Owned items are used up as the walk meets them, so a step you already hold has no inputs left to show.
   // A tradeable step is only expanded when crafting it (from what you own plus bought inputs) costs
   // less than buying it outright; otherwise it's a "buy" leaf.
-  function build(root, qty) {
+  function build(root, qty, full) {
     const left = Object.assign({}, OWN ? OWN.held : {});
     const walk = (id, need, path) => {
       const have = Math.min(left[id] || 0, need); left[id] = (left[id] || 0) - have;
@@ -173,7 +176,7 @@
         const snap = p && Object.assign({}, left), crafts = Math.ceil(n.rem / r.out);
         const kids = r.ins.map((x) => walk(x.id, x.n * crafts, path.concat(id)));
         const cc = kids.reduce((a, k) => a + k.cost, 0);
-        if (p && p.sell * n.rem <= cc) { Object.assign(left, snap); n.cheaper = true; }
+        if (!full && p && p.sell * n.rem <= cc) { Object.assign(left, snap); n.cheaper = true; }
         else Object.assign(n, { r, crafts, kids, cost: cc });
       }
       n.ready = n.kids.length > 0 && n.kids.every((k) => k.rem === 0);
@@ -255,9 +258,9 @@
     try {
       await loadR();
       if (full) { R = { v: CV, items: {}, rec: {}, wiki: {} }; }
-      await resolveTree(trail[0]);
       st('Counting what you own…');
       OWN = await loadOwned().catch((e) => ({ held: {}, note: 'Could not read your account: ' + e.message }));
+      await resolveTree(trail[0], S.craftQty);
       PRICE = {};
       await loadPrices(Object.keys(R.items));
       render();

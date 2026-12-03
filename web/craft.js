@@ -201,16 +201,17 @@
     const name = esc(nm(n.id));
     return `<td class="ing" data-ccopy="${name}" title="Click to copy the name for the TP search"><div class="crow"><span class="cname">${name}</span>${bar(n.have, n.need)}</div></td>`;
   }
-  function stepCell(n, col) {
-    const r = n.r, verb = r.src === 'Mystic Forge' ? 'Forge' : r.src === 'Vendor exchange' ? 'Exchange for' : 'Craft';
+  function stepCell(n) {
+    const r = n.r, verb = r.src === 'Mystic Forge' ? 'Mystic Forge' : r.src === 'Vendor exchange' ? 'Vendor exchange' : 'Craft';
     // Forge promotions (e.g. planks from logs) aren't real alternatives to a crafting recipe.
     const alts = (R.rec[n.id] || []).filter((x) => (x.src === 'Mystic Forge') === (r.src === 'Mystic Forge')).length;
     const disc = r.src.match(/^(.*?)\s*(\d+)$/), parts = disc ? disc[1].split(' / ') : [];
     const where = parts.length > 2 ? `<span title="${esc(r.src)}">${esc(parts[0])} +${parts.length - 1} more, ${disc[2]}</span>` : esc(r.src);
-    return `<td class="step${n.ready ? ' ready' : ''}" rowspan="${leaves(n)}" style="--c:${col}"><div class="cn-in">
-      ${n.ready ? '⚒ ' : ''}${verb} ${n.rem > 1 ? num(n.rem) + ' ' : ''}<b>${esc(nm(n.id))}</b>
-      ${n.have ? `<div class="crow">${bar(n.have, n.need)}</div>` : ''}
-      <div class="cn-s">${n.ready ? 'Ready: you have every input · ' : ''}${where}${r.out > 1 ? ` · makes ${r.out} each` : ''}${alts > 1
+    // Same shape as a material row: name, then have / need with a bar, then how it's made.
+    return `<td class="step${n.ready ? ' ready' : ''}" rowspan="${leaves(n)}"><div class="cn-in">
+      <div class="cname"><b>${esc(nm(n.id))}</b></div>
+      <div class="crow">${bar(n.have, n.need)}</div>
+      <div class="cn-s">${n.ready ? '<span class="cready">⚒ Ready to make</span> · ' : ''}${verb}${r.src === 'Mystic Forge' || r.src === 'Vendor exchange' ? '' : ': ' + where}${r.out > 1 ? ` · makes ${r.out} each` : ''}${alts > 1
         ? ` · <button class="link" data-calt="${n.id}" title="${alts} ways to make this">other recipe</button>` : ''}</div></div></td>`;
   }
   // Materials you already have enough of leave the table (they're listed under "Already on hand"),
@@ -225,7 +226,7 @@
     root = prune(root);
     const gap = (w, h) => w > 0 ? `<td class="gap" colspan="${w}"${h > 1 ? ` rowspan="${h}"` : ''}></td>` : '';
     const emit = (n, parentH, after) => {
-      const h = height(n), seg = (n.kids.length ? stepCell(n, h) : ingCell(n)) + gap(parentH - h - 1, leaves(n)) + after;
+      const h = height(n), seg = (n.kids.length ? stepCell(n) : ingCell(n)) + gap(parentH - h - 1, leaves(n)) + after;
       if (!n.kids.length) { rows.push(seg); return; }
       n.kids.forEach((k, i) => emit(k, h, i === 0 ? seg : ''));
     };

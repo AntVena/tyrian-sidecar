@@ -16,6 +16,7 @@ if ! grep -q USE_EXACT_ALARM "$MANIFEST"; then
     <application|' "$MANIFEST"
   rm -f "$MANIFEST.bak"
 fi
+grep -q 'android.permission.USE_EXACT_ALARM' "$MANIFEST" || { echo "couldn't add the alarm permissions to $MANIFEST" >&2; exit 1; }
 
 # launcher icons from the app icon (with gen/android present, they're written into it)
 npx tauri icon src-tauri/icons/icon.svg >/dev/null

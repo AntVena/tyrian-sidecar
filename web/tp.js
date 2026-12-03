@@ -311,15 +311,6 @@
   }, { rootMargin: '200px' });
 
   // ---- render ------------------------------------------------------------------------
-  function coins(c) {
-    c = Math.round(c); const neg = c < 0; c = Math.abs(c);
-    const g = Math.floor(c / 10000), s = Math.floor((c % 10000) / 100), cu = c % 100;
-    const parts = [];
-    if (g) parts.push(`<span class="g">${g.toLocaleString()}g</span>`);
-    if ((g && (s || cu)) || (!g && s)) parts.push(`<span class="s">${s}s</span>`);
-    if (cu || (!g && !s)) parts.push(`<span class="c">${cu}c</span>`);
-    return (neg ? '−' : '') + parts.join(' ');
-  }
   const coinsTxt = (c) => coins(c).replace(/<[^>]+>/g, '');
   const shortDate = (d) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
 

@@ -55,6 +55,8 @@ Start **Tyrian Sidecar** from your app menu, or run `tyrian-sidecar`. To run it 
 
 "On top" uses the window manager's keep-above hint. It works on X11 and most Wayland desktops, but some Wayland compositors ignore it.
 
+- **Crafting**: a recipe table for anything you're making, Exordium by default (type any item's wiki name to switch). Raw materials are on the left, the finished item on the right, and each step spans the inputs it needs, like [recipetables.com](https://recipetables.com). What you own is taken off first, so finished steps fold away as you go. Above the table: what's ready to craft now, what to buy on the TP (with the cost), and what you have to earn. A tradeable step is only broken down when crafting it from what you own is cheaper than buying it. Click a step to see just that part. Mystic Forge recipes, which the API doesn't have, come from the wiki. Owned counts need `inventories` (plus `characters` for bags and `wallet` for currencies).
+
 ## Where things are stored
 
 | | macOS | Linux |
@@ -69,12 +71,12 @@ The version is in `VERSION`. Bump it in a pull request (e.g. `1.1.0` → `1.2.0`
 
 ## How it works
 
-The interface is a plain web page in `web/` (`app.js` for timers and mastery, `tp.js` for the Trading Post). A thin native shell shows it in a window and adds what a web page can't do on its own: notifications, clipboard, opening links, saving files, and fetching from the GW2 Wiki (which blocks browser requests), including its images.
+The interface is a plain web page in `web/` (`app.js` for timers and mastery, `tp.js` for the Trading Post, `craft.js` for Crafting). A thin native shell shows it in a window and adds what a web page can't do on its own: notifications, clipboard, opening links, saving files, and fetching from the GW2 Wiki (which blocks browser requests), including its images.
 
 - `macos/main.swift`: AppKit + WKWebView
 - `linux/tyrian-sidecar.py`: GTK 3 + WebKitGTK
 
-It's built to stay light next to the game. Only small data loads at startup: the Mastery and Trading Post data is read from disk when you first open those tabs. The timer list is rebuilt once a minute, with only the countdowns updated in between, and nothing is drawn while the window is hidden. The Trading Post price history is saved only after a refresh, and order-size estimates go in their own small file.
+It's built to stay light next to the game. Only small data loads at startup: the Mastery, Trading Post and recipe data is read from disk when you first open those tabs. The timer list is rebuilt once a minute, with only the countdowns updated in between, and nothing is drawn while the window is hidden. The Trading Post price history is saved only after a refresh, and order-size estimates go in their own small file.
 
 Both shells expose the same bridge (`window.webkit.messageHandlers.gw2c` for messages, plus a request/reply call for fetches and reading caches), so the page doesn't care which one it's in. `web/index.html` also opens in a normal browser for development. Settings then go to `localStorage`, and wiki requests need a proxy.
 

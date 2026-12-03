@@ -88,6 +88,16 @@ function toast(msg) {
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const wikiURL = (page) => 'https://wiki.guildwars2.com/index.php?title=Special:Search&go=Go&search=' + encodeURIComponent(page);
+// Coin amount as g/s/c spans (shared by the Trading Post and Crafting tabs).
+function coins(c) {
+  c = Math.round(c); const neg = c < 0; c = Math.abs(c);
+  const g = Math.floor(c / 10000), s = Math.floor((c % 10000) / 100), cu = c % 100;
+  const parts = [];
+  if (g) parts.push(`<span class="g">${g.toLocaleString()}g</span>`);
+  if ((g && (s || cu)) || (!g && s)) parts.push(`<span class="s">${s}s</span>`);
+  if (cu || (!g && !s)) parts.push(`<span class="c">${cu}c</span>`);
+  return (neg ? '−' : '') + parts.join(' ');
+}
 
 document.addEventListener('click', (e) => {
   const a = e.target.closest('[data-open]');
@@ -102,6 +112,7 @@ document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () 
   if (b.dataset.tab === 'mastery') masteryAutoLoad();
   if (b.dataset.tab === 'timers') renderTimers();
   if (b.dataset.tab === 'tp' && window.tpOpen) window.tpOpen();
+  if (b.dataset.tab === 'craft' && window.craftOpen) window.craftOpen();
 }));
 
 const onTop = $('#ontop');

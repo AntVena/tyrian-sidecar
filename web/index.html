@@ -13,6 +13,7 @@
     <button class="tab active" data-tab="timers">Timers</button>
     <button class="tab" data-tab="mastery">Mastery</button>
     <button class="tab" data-tab="tp">Trading Post</button>
+    <button class="tab" data-tab="craft">Crafting</button>
   </nav>
   <div class="header-right">
     <button id="ver" class="link ver hidden" title="Check for updates"></button>
@@ -136,11 +137,26 @@
       These are past patterns, not promises: a new release or a change to drop rates can break them.
       ⧉ copies the item name for the Trading Post search box.</p>
   </section>
+  <section id="craft" class="panel">
+    <div class="toolbar">
+      <input id="c-target" type="search" placeholder="Item to craft (wiki name)…" title="Type an item's name as the wiki spells it, then press Enter">
+      <button id="c-go" class="ghost">Show recipe</button>
+      <label class="small" title="How many of the item to make">Make <input id="c-qty" type="number" min="1" step="1" style="width:56px"></label>
+      <button id="c-refresh" class="ghost" title="Count what you own again and fetch prices (Option-click also re-reads every recipe)">Refresh</button>
+    </div>
+    <p id="c-trail" class="ctrail"></p>
+    <div id="craft-body"></div>
+    <p id="c-status" class="small muted"></p>
+    <p class="muted small foot">Raw materials on the left, the finished item on the right. Each step spans the inputs it needs.
+      What you own is taken off first, so finished steps fold away. Click a step to see just that part.
+      Recipes from the official API, and Mystic Forge recipes from the <a href="#" data-open="https://wiki.guildwars2.com">GW2 wiki</a>. Layout after <a href="#" data-open="https://recipetables.com">recipetables.com</a>.</p>
+  </section>
 </main>
 
 <div id="toast" class="toast hidden"></div>
 <div id="lightbox" class="lightbox hidden" title="Click to close"><img alt=""><p></p></div>
 <script src="app.js"></script>
 <script src="tp.js"></script>
+<script src="craft.js"></script>
 </body>
 </html>

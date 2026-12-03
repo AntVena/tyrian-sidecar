@@ -9,7 +9,7 @@ APP="build/Tyrian Sidecar.app"
 VER=$(tr -d ' \n' < VERSION 2>/dev/null || true); VER=${VER:-dev}
 rm -rf build && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources/web"
 swiftc -O -o "$APP/Contents/MacOS/TyrianSidecar" macos/main.swift -framework AppKit -framework WebKit
-cp web/index.html web/app.js web/tp.js web/style.css "$APP/Contents/Resources/web/"
+cp web/index.html web/app.js web/tp.js web/craft.js web/style.css "$APP/Contents/Resources/web/"
 cp data/wiki-events.json "$APP/Contents/Resources/web/wiki-events.json"
 cp "/Applications/Guild Wars 2.app/Contents/Resources/gw2.icns" "$APP/Contents/Resources/gw2.icns" 2>/dev/null || true
 cat > "$APP/Contents/Info.plist" <<EOF

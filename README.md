@@ -76,6 +76,16 @@ The interface is a plain web page in `web/` (`app.js` for timers and mastery, `t
 - `macos/main.swift`: AppKit + WKWebView
 - `linux/tyrian-sidecar.py`: GTK 3 + WebKitGTK
 
+### The Tauri shell (work in progress)
+
+`app/` is one shell for desktop and Android, meant to replace the two above once it does everything they do. It shows the same page, and logic moves into a Rust crate, `core/`, shared by every platform. So far:
+
+- **Timers** come from `core/src/events.rs`. `core/tests/js_parity.rs` checks the Rust schedule against output recorded from the page's own code (`node tools/js-parity-fixture.cjs` records it again).
+- **★ alerts** are planned by `core/src/alerts.rs` from the saved settings. On Android the next two days of alerts are handed to the system, so they arrive while the app is closed.
+- The other tabs run on the page as before, through the same bridge commands.
+
+Run it on desktop with `cd app && npm ci && npx tauri dev`. The **App (Tauri)** workflow tests the core, runs a desktop self-test and builds an Android APK, which you can download from the run's artifacts. To build Android yourself (Android Studio's SDK and NDK installed): `npx tauri android init`, then `./android-setup.sh`, then `npx tauri android dev` with your phone connected.
+
 It's built to stay light next to the game. Only small data loads at startup: the Mastery, Trading Post and recipe data is read from disk when you first open those tabs. The timer list is rebuilt once a minute, with only the countdowns updated in between, and nothing is drawn while the window is hidden. The Trading Post price history is saved only after a refresh, and order-size estimates go in their own small file.
 
 Both shells expose the same bridge (`window.webkit.messageHandlers.gw2c` for messages, plus a request/reply call for fetches and reading caches), so the page doesn't care which one it's in. `web/index.html` also opens in a normal browser for development. Settings then go to `localStorage`, and wiki requests need a proxy.

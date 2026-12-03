@@ -1,0 +1,17 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Tyrian Sidecar app icon: a clock face with a star at twelve, in the app's own colours. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect x="0" y="0" width="1024" height="1024" rx="224" fill="#16171b"/>
+  <circle cx="512" cy="540" r="330" fill="#1f2026" stroke="#d9a74a" stroke-width="44"/>
+  <g stroke="#9a988f" stroke-width="22" stroke-linecap="round">
+    <line x1="512" y1="790" x2="512" y2="830"/>
+    <line x1="762" y1="540" x2="802" y2="540"/>
+    <line x1="262" y1="540" x2="222" y2="540"/>
+  </g>
+  <path d="M512 160 L546 247 L639 251 L566 309 L591 399 L512 347 L433 399 L458 309 L385 251 L478 247 Z" fill="#d9a74a"/>
+  <g stroke="#e8e6e1" stroke-linecap="round">
+    <line x1="512" y1="540" x2="512" y2="400" stroke-width="40"/>
+    <line x1="512" y1="540" x2="650" y2="612" stroke-width="40"/>
+  </g>
+  <circle cx="512" cy="540" r="34" fill="#b5302e"/>
+</svg>

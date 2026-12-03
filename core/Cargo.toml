@@ -1,0 +1,12 @@
+[package]
+name = "tyrian-core"
+description = "Tyrian Sidecar's logic, shared by every platform: event schedule, alerts"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+indexmap = { version = "2", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }

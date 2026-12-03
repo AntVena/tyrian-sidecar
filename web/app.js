@@ -1,17 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /* Tyrian Sidecar — event timers + missing mastery points.
-   Runs inside the native wrapper (macos/main.swift or linux/tyrian-sidecar.py); also works in a normal
-   browser for testing (settings then fall back to localStorage). */
+   Runs inside a native wrapper (app/src-tauri for desktop and Android, or the older macos/main.swift
+   and linux/tyrian-sidecar.py); also works in a normal browser for testing (settings then fall back
+   to localStorage). */
 'use strict';
 
 // ---------------------------------------------------------------- native bridge
 const BOOT = window.GW2C_BOOT || {};
-const hasNative = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gw2c);
+// The Tauri shell (app/src-tauri) takes the same messages through its commands.
+const TAURI = window.__TAURI__ && window.__TAURI__.core;
+const hasNative = !!(TAURI || (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gw2c));
 function native(cmd, extra) {
-  if (hasNative) window.webkit.messageHandlers.gw2c.postMessage(Object.assign({ cmd }, extra || {}));
+  const msg = Object.assign({ cmd }, extra || {});
+  if (TAURI) TAURI.invoke('bridge', { msg }).catch((e) => console.warn('bridge ' + cmd, e));
+  else if (hasNative) window.webkit.messageHandlers.gw2c.postMessage(msg);
 }
 // Ask the native shell for something and wait for the answer (fetch, readCache).
 function nativeAsk(msg) {
+  if (TAURI) return TAURI.invoke('ask', { req: msg }).catch((e) => { throw new Error(String(e)); });
   const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gw2ask;
   if (h) return h.postMessage(msg);                       // macOS: reply-capable handler
   if (window.GW2C_ASK) return window.GW2C_ASK(msg);       // Linux: id-matched reply
@@ -115,6 +121,9 @@ document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () 
   if (b.dataset.tab === 'craft' && window.craftOpen) window.craftOpen();
 }));
 
+// Phones: no window to keep on top; the layout tightens up (style.css, body.mobile).
+const MOBILE = BOOT.platform === 'android' || BOOT.platform === 'ios';
+if (MOBILE) document.body.classList.add('mobile');
 const onTop = $('#ontop');
 onTop.checked = !!S.onTop;
 onTop.addEventListener('change', () => { S.onTop = onTop.checked; store.save(); native('setOnTop', { on: onTop.checked }); });
@@ -354,13 +363,24 @@ function liHTML(o, now, isNow) {
   </li>`;
 }
 
-function renderTimers() {
+// In the Tauri shell the schedule is worked out by the Rust core (core/src/events.rs, checked
+// against occurrences() above by core/tests/js_parity.rs); elsewhere by occurrences().
+let renderSeq = 0;
+function timersFor(from, to) {
+  if (!BOOT.core || !TAURI) return Promise.resolve(occurrences(from, to));
+  return TAURI.invoke('occurrences', { from, to, hidden: S.hiddenMetas || [] });
+}
+async function renderTimers() {
   if (!Object.keys(EVENTS).length) return;
-  const now = Date.now(), q = $('#ev-search').value.trim().toLowerCase();
-  const keep = (o) => (!q || (o.name + ' ' + o.map).toLowerCase().includes(q)) && (!S.starredOnly || S.starred[o.key + '/' + o.seg]) && (!S.expSel.length || S.expSel.includes(o.cat)) && (!S.typeSel.length || o.types.some((t) => S.typeSel.includes(t)));
-  const all = occurrences(now, now + 3 * 36e5).filter(keep);
-  const cur = all.filter((o) => o.s <= now).sort((a, b) => a.e - b.e), next = all.filter((o) => o.s > now);
+  const now = Date.now(), seq = ++renderSeq;
   lastRender = now;
+  let found;
+  try { found = await timersFor(now, now + 3 * 36e5); } catch (e) { logError('timers: ' + e); found = occurrences(now, now + 3 * 36e5); }
+  if (seq !== renderSeq) return;   // a newer render started meanwhile
+  const q = $('#ev-search').value.trim().toLowerCase();
+  const keep = (o) => (!q || (o.name + ' ' + o.map).toLowerCase().includes(q)) && (!S.starredOnly || S.starred[o.key + '/' + o.seg]) && (!S.expSel.length || S.expSel.includes(o.cat)) && (!S.typeSel.length || o.types.some((t) => S.typeSel.includes(t)));
+  const all = found.filter(keep);
+  const cur = all.filter((o) => o.s <= now).sort((a, b) => a.e - b.e), next = all.filter((o) => o.s > now);
   $('#ev-now').innerHTML = cur.map((o) => liHTML(o, now, true)).join('') || '<li class="empty">Nothing matching right now.</li>';
   $('#ev-next').innerHTML = next.map((o) => liHTML(o, now, false)).join('') || '<li class="empty">Nothing matching in the next 3 hours.</li>';
 }
@@ -371,8 +391,10 @@ document.addEventListener('click', (e) => {
   if (cp) copyText(cp.dataset.chat);
 });
 
-// alerts for starred events
+// alerts for starred events (the Tauri shell plans them itself from the saved settings, so they
+// also arrive while the app is closed: core/src/alerts.rs)
 function checkAlerts() {
+  if (BOOT.nativeAlerts) return;
   const now = Date.now();
   if (Object.values(S.alerted).some((t) => t < now - 36e5)) {          // forget alerts over an hour old
     for (const [k, t] of Object.entries(S.alerted)) if (t < now - 36e5) delete S.alerted[k];
@@ -996,3 +1018,4 @@ if (!BOOT.eventData && !hasNative) {
 }
 tick();
 if (S.tab === 'mastery') document.querySelector('.tab[data-tab=mastery]').click();
+if (TAURI) native('ready');   // the shell then fetches the live schedule

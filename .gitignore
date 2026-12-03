@@ -4,3 +4,14 @@ __pycache__/
 .DS_Store
 # local test copy of the bundled schedule
 web/wiki-events.json
+
+# Rust build output
+target/
+app/node_modules/
+app/src-tauri/gen/
+# icon sizes `tauri icon` makes that the app does not use
+app/src-tauri/icons/ios/
+app/src-tauri/icons/Square*Logo.png
+app/src-tauri/icons/StoreLogo.png
+app/src-tauri/icons/64x64.png
+app/src-tauri/icons/android/

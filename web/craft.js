@@ -193,11 +193,13 @@
   // The "cooking for engineers" table: every raw material in the first column, one line each; each
   // step is a short instruction in the column of its height (how many steps sit under it), spanning
   // the rows of its inputs, so the finished item is the last column.
+  // Progress as a bar plus "have / need", so the numbers can't be misread as "need N, have M".
+  const bar = (have, need) => `<span class="cbar" title="You have ${num(have)} of ${num(need)}${have < need ? `, ${num(need - have)} to go` : ''}">`
+    + `<i style="width:${Math.min(100, Math.round(100 * have / need))}%"></i></span><span class="ccnt"><b>${num(have)}</b> / ${num(need)}</span>`;
   function ingCell(n) {
+    if (n.sum) return `<td class="ing sum">✓ ${n.sum === 1 ? 'Input' : `All ${n.sum} inputs`} on hand</td>`;
     const name = esc(nm(n.id));
-    const txt = n.rem === 0 ? `✓ ${num(n.need)} ${name}`
-      : `<b>${num(n.rem)}</b> ${name}${n.have ? ` <span class="muted">(have ${num(n.have)})</span>` : ''}`;
-    return `<td class="ing${n.rem ? '' : ' done'}" data-ccopy="${name}" title="${n.rem ? 'Click to copy the name for the TP search' : 'You have enough'}">${txt}</td>`;
+    return `<td class="ing" data-ccopy="${name}" title="Click to copy the name for the TP search"><div class="crow"><span class="cname">${name}</span>${bar(n.have, n.need)}</div></td>`;
   }
   function stepCell(n, col) {
     const r = n.r, verb = r.src === 'Mystic Forge' ? 'Forge' : r.src === 'Vendor exchange' ? 'Exchange for' : 'Craft';
@@ -206,12 +208,21 @@
     const disc = r.src.match(/^(.*?)\s*(\d+)$/), parts = disc ? disc[1].split(' / ') : [];
     const where = parts.length > 2 ? `<span title="${esc(r.src)}">${esc(parts[0])} +${parts.length - 1} more, ${disc[2]}</span>` : esc(r.src);
     return `<td class="step${n.ready ? ' ready' : ''}" rowspan="${leaves(n)}" style="--c:${col}"><div class="cn-in">
-      ${n.ready ? '⚒ ' : ''}${verb} ${n.rem > 1 ? num(n.rem) + ' ' : ''}<b>${esc(nm(n.id))}</b>${n.have ? ` <span class="muted">(have ${num(n.have)})</span>` : ''}
+      ${n.ready ? '⚒ ' : ''}${verb} ${n.rem > 1 ? num(n.rem) + ' ' : ''}<b>${esc(nm(n.id))}</b>
+      ${n.have ? `<div class="crow">${bar(n.have, n.need)}</div>` : ''}
       <div class="cn-s">${n.ready ? 'Ready: you have every input · ' : ''}${where}${r.out > 1 ? ` · makes ${r.out} each` : ''}${alts > 1
         ? ` · <button class="link" data-calt="${n.id}" title="${alts} ways to make this">other recipe</button>` : ''}</div></div></td>`;
   }
+  // Materials you already have enough of leave the table (they're listed under "Already on hand"),
+  // and a step with every input on hand keeps one summary row, so the table only shows what's left.
+  function prune(n) {
+    if (!n.kids.length) return n.rem ? n : null;
+    const kids = n.kids.map(prune).filter(Boolean);
+    return Object.assign({}, n, { kids: kids.length ? kids : [{ id: 'sum' + n.id, sum: n.kids.length, kids: [] }] });
+  }
   function tableHTML(root) {
     const rows = [];
+    root = prune(root);
     const gap = (w, h) => w > 0 ? `<td class="gap" colspan="${w}"${h > 1 ? ` rowspan="${h}"` : ''}></td>` : '';
     const emit = (n, parentH, after) => {
       const h = height(n), seg = (n.kids.length ? stepCell(n, h) : ingCell(n)) + gap(parentH - h - 1, leaves(n)) + after;
@@ -220,6 +231,15 @@
     };
     emit(root, height(root) + 1, '');
     return `<div class="ctable-wrap"><table class="ctable"><tbody>${rows.map((r) => `<tr>${r}</tr>`).join('')}</tbody></table></div>`;
+  }
+  function onHandHTML(root) {
+    const got = {};
+    const walk = (n) => { if (!n.kids.length && !n.rem) got[n.id] = (got[n.id] || 0) + n.need; n.kids.forEach(walk); };
+    walk(root);
+    const ids = Object.keys(got);
+    if (!ids.length) return '';
+    return `<details class="cfold" data-fold="craftHaveOpen"${S.craftHaveOpen ? ' open' : ''}><summary>✓ Already on hand <span class="muted">${ids.length} materials</span></summary>
+      <ul>${ids.map((id) => `<li>${icon(id)}<span class="cs-n">${esc(nm(id))}</span><span class="small muted">${num(got[id])} needed, ${num((OWN && OWN.held[id]) || 0)} owned</span></li>`).join('')}</ul></details>`;
   }
   // "Missing something?": everything still to get, merged by item, with what buying it costs.
   function missingHTML(root) {
@@ -232,7 +252,7 @@
     buy.sort((a, b) => price(b.id).sell * b.n - price(a.id).sell * a.n);
     const now = buy.reduce((a, x) => a + price(x.id).sell * x.n, 0), ord = buy.reduce((a, x) => a + (price(x.id).buy + 1) * x.n, 0);
     const li = (x, extra) => `<li>${icon(x.id)}<span class="cs-n"><b>${num(x.n)}</b> ${esc(nm(x.id))}</span>${extra}</li>`;
-    return `<details class="cmiss"${S.craftMissOpen ? ' open' : ''}><summary>Missing something?
+    return `<details class="cfold" data-fold="craftMissOpen"${S.craftMissOpen ? ' open' : ''}><summary>🛒 Missing something?
         <span class="muted">${buy.length ? `${buy.length} to buy, ${coins(now)}` : ''}${buy.length && earn.length ? ' · ' : ''}${earn.length ? `${earn.length} to earn` : ''}</span></summary>
       ${buy.length ? `<h3>🛒 Buy on the TP <span class="muted small">${coins(now)} now · ~${coins(ord)} with buy orders</span></h3>
         <ul>${buy.map((x) => li(x, `<span class="small">${coins(price(x.id).sell * x.n)}</span>`)).join('')}</ul>` : ''}
@@ -246,9 +266,8 @@
     box.innerHTML = root.rem === 0
       ? `<p class="cdone">✓ You have ${esc(nm(root.id))}${root.need > 1 ? ` ×${root.need}` : ''}. Nothing left to craft.</p>`
       : !root.kids.length ? `<p class="muted">${esc(nm(root.id))} has no recipe on the wiki.</p>`
-      : missingHTML(root) + tableHTML(root);
-    const d = box.querySelector('.cmiss');
-    if (d) d.addEventListener('toggle', () => { S.craftMissOpen = d.open; store.save(); });
+      : `<div class="cfolds">${missingHTML(root)}${onHandHTML(root)}</div>` + tableHTML(root);
+    for (const d of box.querySelectorAll('[data-fold]')) d.addEventListener('toggle', () => { S[d.dataset.fold] = d.open; store.save(); });
     st(OWN ? OWN.note : '');
   }
 

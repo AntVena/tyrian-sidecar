@@ -356,11 +356,19 @@ button.link.ver:hover { color: var(--accent); }
 /* ---- Crafting: recipe table in the Cooking For Engineers format (materials left, finished item right) ---- */
 .ctable-wrap { margin: 8px 0; }   /* no overflow box: it would stop the sticky step labels */
 .ctable { border-collapse: collapse; background: var(--panel); }
-.ctable td { border: 1px solid var(--line); padding: 3px 8px; vertical-align: top; }
-.ctable .ing { white-space: nowrap; cursor: copy; }
-.ctable .ing b { font-variant-numeric: tabular-nums; }
-.ctable .ing:hover { background: var(--panel-2); }
-.ctable .ing.done { color: var(--muted); cursor: default; }
+.ctable td { border: 1px solid var(--line); padding: 4px 8px; vertical-align: top; }
+.ctable .ing { white-space: nowrap; cursor: copy; min-width: 300px; }
+.ctable tr:nth-child(even) .ing { background: var(--panel-2); }   /* striped material rows */
+.ctable .ing:hover { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.ctable .ing.sum { color: var(--good); cursor: default; font-size: 12px; }
+.crow { display: flex; align-items: center; gap: 8px; }
+.cname { flex: 1; }
+.cbar { flex: none; width: 70px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.cbar i { display: block; height: 100%; background: var(--accent); }
+.ccnt { flex: none; min-width: 84px; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ccnt b { color: var(--text); font-weight: 600; }
+.step .crow { margin-top: 3px; }
+.step .ccnt { min-width: 0; }
 .ctable .gap { background: var(--panel); }
 .ctable .step { min-width: 120px; max-width: 190px; padding: 5px 8px;
   background: color-mix(in srgb, var(--accent) calc(6% + var(--c) * 3%), var(--panel)); }
@@ -368,10 +376,12 @@ button.link.ver:hover { color: var(--accent); }
 .cn-in { position: sticky; top: 48px; }   /* a tall step keeps its label in view while you scroll its inputs */
 .cn-s { font-size: 11px; color: var(--muted); margin-top: 2px; }
 .ci { width: 18px; height: 18px; border-radius: 3px; flex: none; }
-.cmiss { margin: 4px 0 8px; }
-.cmiss summary { cursor: pointer; color: var(--accent); }
-.cmiss h3 { margin: 8px 0 4px; font-size: 13px; }
-.cmiss ul { list-style: none; margin: 0; padding: 0; columns: 2 220px; column-gap: 16px; }
-.cmiss li { display: flex; align-items: center; gap: 6px; padding: 2px 0; break-inside: avoid; }
+.cfolds { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; margin: 4px 0 8px; align-items: start; }
+.cfold { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.cfold summary { cursor: pointer; font-weight: 600; }
+.cfold summary .muted { font-weight: 400; }
+.cfold h3 { margin: 8px 0 4px; font-size: 13px; }
+.cfold ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.cfold li { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
 .cs-n { flex: 1; }
 .cdone { color: var(--good); font-weight: 600; }

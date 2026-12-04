@@ -61,7 +61,9 @@ jobs:
       - run: npx tauri build --no-bundle --ci
         working-directory: app
       - uses: actions/upload-artifact@v4
-        with: { name: linux-${{ matrix.cpu }}, path: target/release/tyrian-sidecar }
+        with:
+          name: linux-${{ matrix.cpu }}
+          path: target/release/tyrian-sidecar
 
   linux:
     needs: linux-program

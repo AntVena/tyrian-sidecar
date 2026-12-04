@@ -1,26 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /* Tyrian Sidecar — event timers + missing mastery points.
-   Runs inside a native wrapper (app/src-tauri for desktop and Android, or the older macos/main.swift
-   and linux/tyrian-sidecar.py); also works in a normal browser for testing (settings then fall back
-   to localStorage). */
+   Runs inside the native shell (app/src-tauri, desktop and Android); also works in a normal browser
+   for testing (settings then fall back to localStorage). */
 'use strict';
 
 // ---------------------------------------------------------------- native bridge
 const BOOT = window.GW2C_BOOT || {};
-// The Tauri shell (app/src-tauri) takes the same messages through its commands.
+// The shell (app/src-tauri/src/lib.rs) takes {cmd, …} messages through its `bridge` command, and
+// requests with an answer through `ask`.
 const TAURI = window.__TAURI__ && window.__TAURI__.core;
-const hasNative = !!(TAURI || (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gw2c));
+const hasNative = !!TAURI;
 function native(cmd, extra) {
-  const msg = Object.assign({ cmd }, extra || {});
-  if (TAURI) TAURI.invoke('bridge', { msg }).catch((e) => console.warn('bridge ' + cmd, e));
-  else if (hasNative) window.webkit.messageHandlers.gw2c.postMessage(msg);
+  if (TAURI) TAURI.invoke('bridge', { msg: Object.assign({ cmd }, extra || {}) }).catch((e) => console.warn('bridge ' + cmd, e));
 }
 // Ask the native shell for something and wait for the answer (fetch, readCache).
 function nativeAsk(msg) {
   if (TAURI) return TAURI.invoke('ask', { req: msg }).catch((e) => { throw new Error(String(e)); });
-  const h = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.gw2ask;
-  if (h) return h.postMessage(msg);                       // macOS: reply-capable handler
-  if (window.GW2C_ASK) return window.GW2C_ASK(msg);       // Linux: id-matched reply
   return Promise.reject(new Error('no native shell'));
 }
 // Big caches stay on disk until a tab needs them (nothing heavy is loaded at startup).
@@ -379,8 +374,8 @@ function liHTML(o, now, isNow) {
   </li>`;
 }
 
-// In the Tauri shell the schedule is worked out by the Rust core (core/src/events.rs, checked
-// against occurrences() above by core/tests/js_parity.rs); elsewhere by occurrences().
+// In the app the schedule is worked out by the Rust core (core/src/events.rs, checked against
+// occurrences() above by core/tests/js_parity.rs); in a browser by occurrences().
 let renderSeq = 0;
 function timersFor(from, to) {
   if (!BOOT.core || !TAURI) return Promise.resolve(occurrences(from, to));
@@ -407,8 +402,8 @@ document.addEventListener('click', (e) => {
   if (cp) copyText(cp.dataset.chat);
 });
 
-// alerts for starred events (the Tauri shell plans them itself from the saved settings, so they
-// also arrive while the app is closed: core/src/alerts.rs)
+// alerts for starred events, when testing in a browser (the app plans them itself from the saved
+// settings, so they also arrive while it's closed: core/src/alerts.rs)
 function checkAlerts() {
   if (BOOT.nativeAlerts) return;
   const now = Date.now();

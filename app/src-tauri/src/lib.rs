@@ -12,7 +12,10 @@
 //! on Android they're handed to the system ahead of time.
 
 mod alerts;
+#[cfg(desktop)]
+mod desktop;
 mod files;
+mod update;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, RwLock};
@@ -31,7 +34,7 @@ use files::{cache_name_ok, read_text, write_private};
 const VERSION: &str = include_str!("../../../VERSION");
 const WIKI_DATA: &str = "https://wiki.guildwars2.com/index.php?title=Widget:Event_timer/data.json&action=raw";
 const ALLOWED_HOSTS: &[&str] = &["wiki.guildwars2.com", "api.guildwars2.com"];
-const REPO: &str = "AntVena/tyrian-sidecar";
+pub(crate) const REPO: &str = "AntVena/tyrian-sidecar";
 
 /// What every command shares.
 pub struct Shared {
@@ -49,7 +52,7 @@ impl Shared {
     }
 }
 
-fn version() -> &'static str {
+pub(crate) fn version() -> &'static str {
     VERSION.trim()
 }
 
@@ -127,7 +130,7 @@ fn boot_script(sh: &Shared, events: &str, source: &str) -> String {
   eventData: JSON.parse({events}),
   eventSource: {source},
   version: {version},
-  updatable: false,
+  updatable: {updatable},
   waypoints: (function () {{ try {{ return JSON.parse({waypoints}); }} catch (e) {{ return null; }} }})(),
   platform: {platform},
   core: true,
@@ -139,10 +142,13 @@ fn boot_script(sh: &Shared, events: &str, source: &str) -> String {
         version = js_str(version()),
         waypoints = js_str(&waypoints),
         platform = js_str(std::env::consts::OS),
+        updatable = update::updatable(),
     )
 }
 
 fn open_window(app: &AppHandle, boot: &str) -> tauri::Result<()> {
+    #[cfg(desktop)]
+    let first_run = desktop::first_run(app);
     let opener = app.clone();
     let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .initialization_script(boot)
@@ -162,9 +168,13 @@ fn open_window(app: &AppHandle, boot: &str) -> tauri::Result<()> {
             .title("Tyrian Sidecar")
             .inner_size(440.0, 760.0)
             .min_inner_size(340.0, 400.0)
+            .background_color(desktop::BACKGROUND)
             .always_on_top(on_top)
+            .focused(!desktop::background_start())
     };
-    builder.build()?;
+    let _window = builder.build()?;
+    #[cfg(desktop)]
+    desktop::setup(app, &_window, first_run)?;
     Ok(())
 }
 
@@ -220,7 +230,11 @@ fn bridge(app: AppHandle, sh: State<Shared>, msg: Value) {
             }
         }
         "notify" => alerts::show(&app, None, s("title").unwrap_or("GW2"), s("body").unwrap_or("")),
-        "restart" => app.restart(),
+        "restart" => update::restart(&app),
+        #[cfg(desktop)]
+        "reload" => desktop::reload(&app),
+        #[cfg(desktop)]
+        "quit" => app.exit(0),
         // the page has started: fetch the live schedule (and run the self-test)
         "ready" => {
             refresh_wiki_data(app.clone());
@@ -264,8 +278,8 @@ async fn ask(sh: State<'_, Shared>, req: Value) -> Result<String, String> {
             }
             Ok(format!("data:{ctype};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)))
         }
-        "checkUpdate" => check_update(&sh).await,
-        "installUpdate" => Err("This build can't update itself yet: download the new version from the release page.".into()),
+        "checkUpdate" => update::check(&sh).await,
+        "installUpdate" => update::install(&sh, s("version")).await,
         _ => Err("unknown request".into()),
     }
 }
@@ -276,7 +290,7 @@ fn occurrences(sh: State<Shared>, from: i64, to: i64, hidden: Vec<String>) -> Ve
     sh.data.read().unwrap().occurrences(from, to, &hidden)
 }
 
-fn err(e: impl std::fmt::Display) -> String {
+pub(crate) fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
@@ -290,34 +304,6 @@ fn allowed<'a>(url: Option<&'a str>, hosts: &[&str]) -> Result<&'a str, String> 
     } else {
         Err("URL not allowed".into())
     }
-}
-
-/// The latest GitHub release, for the page's "new version" bar.
-async fn check_update(sh: &Shared) -> Result<String, String> {
-    let r = sh
-        .http
-        .get(format!("https://api.github.com/repos/{REPO}/releases/latest"))
-        .header("Accept", "application/vnd.github+json")
-        .send()
-        .await
-        .map_err(err)?
-        .error_for_status()
-        .map_err(err)?;
-    let rel: Value = serde_json::from_str(&r.text().await.map_err(err)?).map_err(err)?;
-    let asset = match std::env::consts::OS {
-        "android" => "tyrian-sidecar-android.apk",
-        "macos" => "Tyrian-Sidecar-macOS.zip",
-        _ => "tyrian-sidecar-linux.tar.gz",
-    };
-    let has_asset = rel["assets"].as_array().is_some_and(|a| a.iter().any(|x| x["name"] == asset));
-    let notes: String = rel["body"].as_str().unwrap_or("").chars().take(4000).collect();
-    Ok(json!({
-        "version": rel["tag_name"].as_str().unwrap_or("").trim_start_matches('v'),
-        "url": rel["html_url"].as_str().unwrap_or(""),
-        "notes": notes,
-        "asset": has_asset,
-    })
-    .to_string())
 }
 
 /// The live schedule from the wiki, cached for offline starts and handed to the page.

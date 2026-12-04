@@ -125,6 +125,12 @@ document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () 
 // Phones: no window to keep on top; the layout tightens up (style.css, body.mobile).
 const MOBILE = BOOT.platform === 'android' || BOOT.platform === 'ios';
 if (MOBILE) document.body.classList.add('mobile');
+// Desktop app: Ctrl+R (⌘R) reloads and fetches the schedule again, Ctrl+Q quits.
+if (TAURI && !MOBILE) document.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'r') { e.preventDefault(); native('reload'); } else if (k === 'q') { e.preventDefault(); native('quit'); }
+});
 // The header keeps the tab names while they fit; otherwise it steps down to symbols.
 function fitHeader() {
   const h = document.querySelector('header');

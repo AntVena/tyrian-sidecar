@@ -24,8 +24,22 @@ serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 base64 = "0.22"
 time = "0.3"
+sha2 = "0.10"
 # rustls, not OpenSSL: nothing to cross-compile or ship for Android
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "charset"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-window-state = "2"
+
+# updates arrive as a .tar.gz on Linux
+[target.'cfg(target_os = "linux")'.dependencies]
+tar = "0.4"
+flate2 = "1"
+
+# the window's Spaces / full-screen behaviour
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSWindow"] }
+
+[dev-dependencies]
+tar = "0.4"
+flate2 = "1"

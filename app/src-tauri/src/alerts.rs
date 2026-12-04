@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
+#[allow(unused_imports)] // macOS shows notifications through osascript
 use tauri_plugin_notification::NotificationExt;
 use tyrian_core::alerts::{self as plan, Alert};
 
@@ -82,13 +83,34 @@ pub fn replan(app: &AppHandle) {
     }
 }
 
-/// A notification now.
+/// A notification now, with a sound on desktop.
 pub fn show(app: &AppHandle, id: Option<i32>, title: &str, body: &str) {
-    let mut b = app.notification().builder().title(title).body(body).large_body(body);
-    if let Some(id) = id {
-        b = b.id(id);
+    // macOS: through osascript, which works for an app that isn't notarised
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (app, id);
+        let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+        let script = format!("display notification \"{}\" with title \"{}\" sound name \"Glass\"", esc(body), esc(title));
+        let _ = std::process::Command::new("/usr/bin/osascript").arg("-e").arg(script).spawn();
     }
-    let _ = b.show();
+    #[cfg(not(target_os = "macos"))]
+    {
+        let mut b = app.notification().builder().title(title).body(body).large_body(body);
+        if let Some(id) = id {
+            b = b.id(id);
+        }
+        let _ = b.show();
+    }
+    // Linux: the desktop's "new message" sound, when it has one
+    #[cfg(target_os = "linux")]
+    {
+        use std::process::{Command, Stdio};
+        let _ = Command::new("canberra-gtk-play")
+            .args(["-i", "message-new-instant"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
 }
 
 /// Hands one alert to the system for later. False if it refused.

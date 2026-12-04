@@ -1,0 +1,154 @@
+# Builds every platform's download. Called by CI (to check every change builds and installs) and
+# by Release (to publish them). Artifacts:
+#   macos     Tyrian-Sidecar-macOS.zip     "Tyrian Sidecar.app", Intel + Apple silicon, ad-hoc signed
+#   linux     tyrian-sidecar-linux.tar.gz  tyrian-sidecar/{bin/<cpu>/tyrian-sidecar, linux/install.sh, …}
+#   android   tyrian-sidecar-android.apk   arm64
+# The file names and the archive layouts are what installed copies look for when they update
+# themselves, including copies of the earlier Swift and Python apps: keep them.
+name: Build
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: Building for a release (the APK must then be signed with the release key)
+        type: boolean
+        default: false
+    secrets:
+      ANDROID_KEYSTORE:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci
+        working-directory: app
+      - run: npx tauri build --target universal-apple-darwin --bundles app --ci
+        working-directory: app
+      - name: Zip the app
+        run: |
+          app="target/universal-apple-darwin/release/bundle/macos/Tyrian Sidecar.app"
+          # earlier copies check for this executable before swapping an update in
+          test -x "$app/Contents/MacOS/TyrianSidecar"
+          lipo -archs "$app/Contents/MacOS/TyrianSidecar"
+          codesign --verify --verbose "$app"
+          ditto -c -k --keepParent "$app" Tyrian-Sidecar-macOS.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: Tyrian-Sidecar-macOS.zip }
+
+  linux-program:
+    strategy:
+      matrix:
+        include:
+          # 22.04: the oldest glibc still supported, so the program runs on older distros too
+          - { cpu: x86_64, runner: ubuntu-22.04 }
+          - { cpu: aarch64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci
+        working-directory: app
+      - run: npx tauri build --no-bundle --ci
+        working-directory: app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.cpu }}
+          path: target/release/tyrian-sidecar
+
+  linux:
+    needs: linux-program
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { pattern: linux-*, path: programs }
+      - name: Pack
+        run: |
+          d=out/tyrian-sidecar
+          mkdir -p "$d/linux"
+          cp VERSION LICENSE README.md "$d/"
+          cp linux/install.sh linux/tyrian-sidecar.py "$d/linux/"
+          cp app/src-tauri/icons/128x128@2x.png "$d/linux/tyrian-sidecar.png"
+          for cpu in x86_64 aarch64; do
+            install -D -m 755 "programs/linux-$cpu/tyrian-sidecar" "$d/bin/$cpu/tyrian-sidecar"
+          done
+          tar -C out -czf tyrian-sidecar-linux.tar.gz tyrian-sidecar
+          tar -tzvf tyrian-sidecar-linux.tar.gz
+      # Install it the way users (and the app's updater) do, then run the installed copy.
+      - name: Install and self-test
+        env:
+          GW2C_CONFIG_DIR: ${{ runner.temp }}/gw2c
+          SELFTEST_EXPECT_UPDATABLE: "1"
+        run: |
+          sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-0 xvfb dbus-x11
+          mkdir unpacked && tar -C unpacked -xzf tyrian-sidecar-linux.tar.gz
+          sh unpacked/tyrian-sidecar/linux/install.sh
+          dbus-run-session -- xvfb-run -a ~/.local/bin/tyrian-sidecar --selftest
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: tyrian-sidecar-linux.tar.gz }
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: rustup target add aarch64-linux-android
+      # the runner's own variables aren't in the env context, so pass the NDK on from the shell
+      - run: echo "NDK_HOME=$ANDROID_NDK_LATEST_HOME" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@v2
+        with: { key: android }
+      - run: npm ci
+        working-directory: app
+      - name: Generate the Android project
+        working-directory: app
+        run: |
+          npx tauri android init --ci
+          ./android-setup.sh
+      - name: Build (arm64)
+        working-directory: app
+        run: npx tauri android build --apk --target aarch64 --ci
+      # Signed with the ANDROID_KEYSTORE secret, so each version installs over the last. Without
+      # it, a CI build uses a throwaway key (uninstall the old build first) and a release leaves
+      # the APK out.
+      - name: Sign
+        id: sign
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          apk=$(find app/src-tauri/gen/android -name '*-release-unsigned.apk' | head -1)
+          [ -n "$apk" ] || { find app/src-tauri/gen/android -name '*.apk'; echo "no unsigned release APK"; exit 1; }
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          if [ -n "$KEYSTORE" ]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          elif [ "$RELEASE" = "true" ]; then
+            echo "::warning::No ANDROID_KEYSTORE secret: this release has no Android APK."
+            echo "skip=true" >> "$GITHUB_OUTPUT"; exit 0
+          else
+            echo "::notice::No ANDROID_KEYSTORE secret: signed with a throwaway key. Uninstall the previous build before installing this one."
+            KEYSTORE_PASSWORD=throwaway
+            keytool -genkeypair -keystore "$RUNNER_TEMP/release.jks" -storepass "$KEYSTORE_PASSWORD" -alias app \
+              -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Tyrian Sidecar test build"
+          fi
+          "$bt/zipalign" -f -p 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+          KS_PASS="$KEYSTORE_PASSWORD" "$bt/apksigner" sign --ks "$RUNNER_TEMP/release.jks" --ks-pass env:KS_PASS \
+            --out tyrian-sidecar-android.apk "$RUNNER_TEMP/aligned.apk"
+          "$bt/apksigner" verify tyrian-sidecar-android.apk
+          ls -la tyrian-sidecar-android.apk
+      - if: steps.sign.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with: { name: android, path: tyrian-sidecar-android.apk }

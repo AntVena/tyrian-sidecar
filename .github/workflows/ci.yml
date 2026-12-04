@@ -1,26 +1,27 @@
 name: CI
 on: [push, pull_request]
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   web:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - run: for f in web/*.js; do node --check "$f"; done
-      - name: VERSION looks like 1.2.3
-        run: grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' VERSION
-  macos:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v5
-      - run: ./macos/build.sh --no-install
-  linux:
+      - name: VERSION looks like 1.2.3 and Cargo.toml agrees
+        run: |
+          v=$(tr -d ' \n' < VERSION)
+          echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "VERSION must look like 1.2.3, got '$v'"; exit 1; }
+          grep -Eq "^version = \"$v\"$" Cargo.toml || { echo "Cargo.toml [workspace.package] version must be $v too"; exit 1; }
+  rust:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - run: sudo apt-get update && sudo apt-get install -y python3-gi gir1.2-webkit2-4.1 xvfb dbus-x11
-      - name: Install for this user
-        run: ./linux/install.sh
-      - name: Self-test (loads the page headless, checks timers, native fetch and cache writes)
-        env:
-          GW2C_CONFIG_DIR: ${{ runner.temp }}/gw2c
-        run: dbus-run-session -- xvfb-run -a ~/.local/bin/tyrian-sidecar --selftest
+      - run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libsoup-3.0-dev
+      - uses: Swatinem/rust-cache@v2
+      - name: Tests (the core, including parity with web/app.js, and the app shell)
+        run: cargo test --workspace --locked
+  build:
+    uses: ./.github/workflows/build.yml
+    secrets: inherit

@@ -1,0 +1,45 @@
+[package]
+name = "tyrian-sidecar"
+description = "Tyrian Sidecar: one shell for desktop and Android around the page in web/"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+# the library is what Android loads; the name must differ from the binary's
+name = "tyrian_sidecar_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tyrian-core = { path = "../../core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-clipboard-manager = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+base64 = "0.22"
+time = "0.3"
+sha2 = "0.10"
+# rustls, not OpenSSL: nothing to cross-compile or ship for Android
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "http2", "charset"] }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-window-state = "2"
+
+# updates arrive as a .tar.gz on Linux
+[target.'cfg(target_os = "linux")'.dependencies]
+tar = "0.4"
+flate2 = "1"
+
+# the window's Spaces / full-screen behaviour
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSWindow"] }
+
+[dev-dependencies]
+tar = "0.4"
+flate2 = "1"

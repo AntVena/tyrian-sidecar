@@ -27,7 +27,16 @@ input[type=checkbox] { padding: 0; vertical-align: middle; accent-color: var(--a
 header { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between;
   align-items: center; padding: 8px 12px; background: var(--panel); border-bottom: 1px solid var(--line); }
 nav { display: flex; gap: 4px; }
-.tab { background: transparent; color: var(--muted); padding: 5px 12px; }
+.tab { background: transparent; color: var(--muted); padding: 5px 12px; white-space: nowrap; }
+.tab .ti { margin-right: 5px; }
+.header-right { white-space: nowrap; }
+/* When the names don't fit, the header steps down (app.js fitHeader): 1. only the open tab keeps its
+   name, 2. the clock drops the UTC time (it's in the tooltip), 3. every tab is a symbol. */
+header[data-fit] .tab:not(.active) .tl, header[data-fit="3"] .tab .tl { display: none; }
+header[data-fit] .tab:not(.active) .ti, header[data-fit="3"] .tab .ti { margin-right: 0; }
+header[data-fit] .tab:not(.active), header[data-fit="3"] .tab { padding: 5px 9px; }
+header[data-fit="2"] #clock .utc, header[data-fit="3"] #clock .utc { display: none; }
+header[data-fit="3"] .header-right { gap: 6px; }
 .tab.active { background: var(--panel-2); color: var(--accent); }
 .header-right { display: flex; gap: 10px; align-items: center; }
 #clock { font-variant-numeric: tabular-nums; color: var(--muted); }
@@ -385,3 +394,8 @@ button.link.ver:hover { color: var(--accent); }
 .cfold li { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
 .cs-n { flex: 1; }
 .cdone { color: var(--good); font-weight: 600; }
+
+/* phones (Tauri shell on Android): no keep-on-top, room for the status bar, bigger tap targets */
+body.mobile { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+body.mobile .pin { display: none; }
+body.mobile .star, body.mobile .wpbtn, body.mobile .tchip, body.mobile .xchip { min-height: 32px; }

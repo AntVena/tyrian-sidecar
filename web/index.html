@@ -10,14 +10,14 @@
 <body>
 <header>
   <nav>
-    <button class="tab active" data-tab="timers">Timers</button>
-    <button class="tab" data-tab="mastery">Mastery</button>
-    <button class="tab" data-tab="tp">Trading Post</button>
-    <button class="tab" data-tab="craft">Crafting</button>
+    <button class="tab active" data-tab="timers" title="Timers"><span class="ti">⏱️</span><span class="tl">Timers</span></button>
+    <button class="tab" data-tab="mastery" title="Mastery"><span class="ti">🧭</span><span class="tl">Mastery</span></button>
+    <button class="tab" data-tab="tp" title="Trading Post"><span class="ti">💰</span><span class="tl">Trading Post</span></button>
+    <button class="tab" data-tab="craft" title="Crafting"><span class="ti">⚒️</span><span class="tl">Crafting</span></button>
   </nav>
   <div class="header-right">
     <button id="ver" class="link ver hidden" title="Check for updates"></button>
-    <span id="clock" title="Server time (UTC)"></span>
+    <span id="clock" title="Your time · server time (UTC)"><span id="clock-local"></span><span class="utc"> · UTC <span id="clock-utc"></span></span></span>
     <label class="pin" title="Keep this window above other windows"><input type="checkbox" id="ontop"> On top</label>
   </div>
 </header>

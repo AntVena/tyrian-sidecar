@@ -115,6 +115,7 @@ document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () 
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === b.dataset.tab));
   S.tab = b.dataset.tab; store.save();
+  fitHeader();
   if (b.dataset.tab === 'mastery') masteryAutoLoad();
   if (b.dataset.tab === 'timers') renderTimers();
   if (b.dataset.tab === 'tp' && window.tpOpen) window.tpOpen();
@@ -124,6 +125,15 @@ document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () 
 // Phones: no window to keep on top; the layout tightens up (style.css, body.mobile).
 const MOBILE = BOOT.platform === 'android' || BOOT.platform === 'ios';
 if (MOBILE) document.body.classList.add('mobile');
+// The header keeps the tab names while they fit; otherwise it steps down to symbols.
+function fitHeader() {
+  const h = document.querySelector('header');
+  for (const level of [0, 1, 2, 3]) {
+    if (level) h.dataset.fit = level; else delete h.dataset.fit;
+    if (h.scrollWidth <= h.clientWidth + 1) return;
+  }
+}
+new ResizeObserver(fitHeader).observe(document.querySelector('header'));
 const onTop = $('#ontop');
 onTop.checked = !!S.onTop;
 onTop.addEventListener('change', () => { S.onTop = onTop.checked; store.save(); native('setOnTop', { on: onTop.checked }); });
@@ -428,7 +438,11 @@ function tick() {
   if (ready && now - lastAlertCheck >= 15000) { lastAlertCheck = now; checkAlerts(); }
   if (document.hidden) return;
   const d = new Date(now);
-  $('#clock').textContent = `${fmtLocal(d)} · UTC ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  const utc = `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+  if ($('#clock-utc').textContent !== utc) {
+    $('#clock-local').textContent = fmtLocal(d); $('#clock-utc').textContent = utc;
+    $('#clock').title = `Your time ${fmtLocal(d)} · server time (UTC) ${utc}`;
+  }
   if (!ready || !document.querySelector('#timers.active')) return;
   if (Math.floor(now / 6e4) !== Math.floor(lastRender / 6e4)) renderTimers();
   else for (const el of document.querySelectorAll('#timers .cd[data-t]')) el.textContent = fmtCountdown(+el.dataset.t - now);
@@ -1000,7 +1014,7 @@ document.addEventListener('click', (e) => {
   else if (a === 'toggle') { S.autoUpdate = !S.autoUpdate; store.save(); showUpdate(lastRel); }
 });
 if (BOOT.version) {
-  $('#ver').textContent = 'v' + BOOT.version; $('#ver').classList.remove('hidden');
+  $('#ver').textContent = 'v' + BOOT.version; $('#ver').classList.remove('hidden'); fitHeader();
   $('#ver').addEventListener('click', () => checkUpdate(true));
   if (S.updInstalled && !newerVersion(S.updInstalled, BOOT.version)) { delete S.updInstalled; store.save(); }   // restarted into it
   setTimeout(() => checkUpdate(false), 20000);          // after startup, so it never slows the first paint

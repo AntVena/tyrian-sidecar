@@ -340,6 +340,7 @@ mod selftest {
   try {
     r.native = typeof hasNative !== 'undefined' && hasNative;
     r.core = !!(window.GW2C_BOOT && GW2C_BOOT.core);
+    r.version = GW2C_BOOT.version; r.updatable = GW2C_BOOT.updatable;
     r.timers = document.querySelectorAll('#ev-now li:not(.empty), #ev-next li:not(.empty)').length;
     r.tabs = document.querySelectorAll('.tab').length;
     const t = await nativeAsk({ cmd: 'fetch', url: 'https://api.guildwars2.com/v2/build' });
@@ -375,7 +376,9 @@ mod selftest {
             && r["tabs"].as_u64().unwrap_or(0) >= 3
             && r["cacheWritten"] == true
             && r["readCache"] == true
-            && (r["fetch"] == true || std::env::var_os("SELFTEST_OFFLINE").is_some());
+            && (r["fetch"] == true || std::env::var_os("SELFTEST_OFFLINE").is_some())
+            // an installed release must be able to update itself
+            && (std::env::var_os("SELFTEST_EXPECT_UPDATABLE").is_none() || r["updatable"] == true);
         println!("selftest: {r} {}", if ok { "PASS" } else { "FAIL" });
         app.exit(if ok { 0 } else { 1 });
     }

@@ -132,7 +132,7 @@
 
   // What the account owns, by item id ('c<id>' for wallet currencies).
   async function loadOwned() {
-    if (!S.apiKey) return { held: {}, note: 'Add an API key in the Mastery tab to count what you own.' };
+    if (!S.apiKey) return { held: {}, note: '🔑 → 🧭 Mastery: add a key to count what you own' };
     const k = encodeURIComponent(S.apiKey), held = {}, add = (id, n) => { if (id && n) held[id] = (held[id] || 0) + n; };
     const tok = await getJSON(`${API}/tokeninfo?access_token=${k}`);
     const p = tok.permissions || [];
@@ -149,7 +149,7 @@
       for (const eq of c.equipment || []) if (eq) add(eq.id, 1);
     }
     for (const w of wallet || []) add('c' + w.id, w.value);
-    return { held, note: miss.length ? `Your key lacks ${miss.join(', ')}, so some of what you own isn't counted.` : '' };
+    return { held, note: miss.length ? `🔑 ✗ ${miss.join(', ')}: some of what you own isn't counted` : '' };
   }
   async function loadPrices(keys) {
     const ids = keys.filter((k) => !isCur(k) && R.items[k] && !R.items[k].b && !(k in PRICE));
@@ -197,22 +197,37 @@
   const bar = (have, need) => `<span class="cbar" title="You have ${num(have)} of ${num(need)}${have < need ? `, ${num(need - have)} to go` : ''}">`
     + `<i style="width:${Math.min(100, Math.round(100 * have / need))}%"></i></span><span class="ccnt"><b>${num(have)}</b> / ${num(need)}</span>`;
   function ingCell(n) {
-    if (n.sum) return `<td class="ing sum">✓ ${n.sum === 1 ? 'Input' : `All ${n.sum} inputs`} on hand</td>`;
+    if (n.sum) return `<td class="ing sum" title="${n.sum === 1 ? 'Input' : `All ${n.sum} inputs`} on hand">✓ ${n.sum > 1 ? '×' + n.sum : ''}</td>`;
     const name = esc(nm(n.id));
     return `<td class="ing" data-ccopy="${name}" title="Click to copy the name for the TP search"><div class="crow"><span class="cname">${name}</span>${bar(n.have, n.need)}</div></td>`;
   }
-  function stepCell(n) {
-    const r = n.r, verb = r.src === 'Mystic Forge' ? 'Mystic Forge' : r.src === 'Vendor exchange' ? 'Vendor exchange' : 'Craft';
+  // How a step is made, as symbols: ✓ ready · 🔮 forge / 🏪 vendor / 🔨 discipline · ×N per craft · 🔄 other recipe
+  function howHTML(n) {
+    const r = n.r, forge = r.src === 'Mystic Forge', vendor = r.src === 'Vendor exchange';
     // Forge promotions (e.g. planks from logs) aren't real alternatives to a crafting recipe.
-    const alts = (R.rec[n.id] || []).filter((x) => (x.src === 'Mystic Forge') === (r.src === 'Mystic Forge')).length;
+    const alts = (R.rec[n.id] || []).filter((x) => (x.src === 'Mystic Forge') === forge).length;
     const disc = r.src.match(/^(.*?)\s*(\d+)$/), parts = disc ? disc[1].split(' / ') : [];
-    const where = parts.length > 2 ? `<span title="${esc(r.src)}">${esc(parts[0])} +${parts.length - 1} more, ${disc[2]}</span>` : esc(r.src);
+    const where = forge ? '🔮' : vendor ? '🏪' : `🔨 ${parts.length > 1 ? `${esc(parts[0])} +${parts.length - 1}` : esc(disc ? disc[1] : r.src)}${disc ? ' · ' + disc[2] : ''}`;
+    return `${n.ready ? '<span class="cready" title="Ready to make: every input on hand">⚒✓</span> ' : ''}<span title="${esc(forge ? 'Mystic Forge' : vendor ? 'Vendor exchange' : 'Craft: ' + r.src)}">${where}</span>`
+      + `${r.out > 1 ? ` <span title="Makes ${r.out} each time">×${r.out}</span>` : ''}${alts > 1 ? ` <button class="link calt" data-calt="${n.id}" title="${alts} ways to make this: show another recipe">🔄</button>` : ''}`;
+  }
+  function stepCell(n) {
     // Same shape as a material row: name, then have / need with a bar, then how it's made.
     return `<td class="step${n.ready ? ' ready' : ''}" rowspan="${leaves(n)}"><div class="cn-in">
       <div class="cname"><b>${esc(nm(n.id))}</b></div>
       <div class="crow">${bar(n.have, n.need)}</div>
-      <div class="cn-s">${n.ready ? '<span class="cready">⚒ Ready to make</span> · ' : ''}${verb}${r.src === 'Mystic Forge' || r.src === 'Vendor exchange' ? '' : ': ' + where}${r.out > 1 ? ` · makes ${r.out} each` : ''}${alts > 1
-        ? ` · <button class="link" data-calt="${n.id}" title="${alts} ways to make this">other recipe</button>` : ''}</div></div></td>`;
+      <div class="cn-s">${howHTML(n)}</div></div></td>`;
+  }
+  // Phones: the same tree as an indented outline, the finished item at the top, each step's inputs under it.
+  function treeHTML(root) {
+    const node = (n) => {
+      if (n.sum) return `<div class="tleaf sum" title="${n.sum === 1 ? 'Input' : `All ${n.sum} inputs`} on hand">✓ ${n.sum > 1 ? '×' + n.sum : ''}</div>`;
+      const name = esc(nm(n.id));
+      if (!n.kids.length) return `<div class="tleaf" data-ccopy="${name}" title="Click to copy the name for the TP search">${icon(n.id)}<span class="cname">${name}</span>${bar(n.have, n.need)}</div>`;
+      return `<details class="tnode" open><summary class="tstep${n.ready ? ' ready' : ''}"><div class="crow">${icon(n.id)}<span class="cname"><b>${name}</b></span>${bar(n.have, n.need)}</div>`
+        + `<div class="cn-s">${howHTML(n)}</div></summary><div class="tkids">${n.kids.map(node).join('')}</div></details>`;
+    };
+    return `<div class="ctree">${node(prune(root))}</div>`;
   }
   // Materials you already have enough of leave the table (they're listed under "Already on hand"),
   // and a step with every input on hand keeps one summary row, so the table only shows what's left.
@@ -239,8 +254,8 @@
     walk(root);
     const ids = Object.keys(got);
     if (!ids.length) return '';
-    return `<details class="cfold" data-fold="craftHaveOpen"${S.craftHaveOpen ? ' open' : ''}><summary>✓ Already on hand <span class="muted">${ids.length} materials</span></summary>
-      <ul>${ids.map((id) => `<li>${icon(id)}<span class="cs-n">${esc(nm(id))}</span><span class="small muted">${num(got[id])} needed, ${num((OWN && OWN.held[id]) || 0)} owned</span></li>`).join('')}</ul></details>`;
+    return `<details class="cfold" data-fold="craftHaveOpen"${S.craftHaveOpen ? ' open' : ''}><summary title="Already on hand: ${ids.length} materials">✓ <span class="muted">${ids.length}</span></summary>
+      <ul>${ids.map((id) => `<li>${icon(id)}<span class="cs-n">${esc(nm(id))}</span><span class="small muted" title="${num(got[id])} needed, ${num((OWN && OWN.held[id]) || 0)} owned">${num(got[id])} / ${num((OWN && OWN.held[id]) || 0)}</span></li>`).join('')}</ul></details>`;
   }
   // "Missing something?": everything still to get, merged by item, with what buying it costs.
   function missingHTML(root) {
@@ -253,21 +268,22 @@
     buy.sort((a, b) => price(b.id).sell * b.n - price(a.id).sell * a.n);
     const now = buy.reduce((a, x) => a + price(x.id).sell * x.n, 0), ord = buy.reduce((a, x) => a + (price(x.id).buy + 1) * x.n, 0);
     const li = (x, extra) => `<li>${icon(x.id)}<span class="cs-n"><b>${num(x.n)}</b> ${esc(nm(x.id))}</span>${extra}</li>`;
-    return `<details class="cfold" data-fold="craftMissOpen"${S.craftMissOpen ? ' open' : ''}><summary>🛒 Missing something?
-        <span class="muted">${buy.length ? `${buy.length} to buy, ${coins(now)}` : ''}${buy.length && earn.length ? ' · ' : ''}${earn.length ? `${earn.length} to earn` : ''}</span></summary>
-      ${buy.length ? `<h3>🛒 Buy on the TP <span class="muted small">${coins(now)} now · ~${coins(ord)} with buy orders</span></h3>
+    return `<details class="cfold" data-fold="craftMissOpen"${S.craftMissOpen ? ' open' : ''}><summary title="Missing: ${buy.length} to buy on the TP (${esc(coins(now).replace(/<[^>]+>/g, ''))}), ${earn.length} to earn or collect">${buy.length ? `🛒 ${buy.length} · ${coins(now)}` : ''}${buy.length && earn.length ? ' · ' : ''}${earn.length ? `🎯 ${earn.length}` : ''}</summary>
+      ${buy.length ? `<h3 title="Buy on the TP: ${esc(coins(now).replace(/<[^>]+>/g, ''))} now, ~${esc(coins(ord).replace(/<[^>]+>/g, ''))} with buy orders">🛒 TP <span class="muted small">${coins(now)} · 📋 ~${coins(ord)}</span></h3>
         <ul>${buy.map((x) => li(x, `<span class="small">${coins(price(x.id).sell * x.n)}</span>`)).join('')}</ul>` : ''}
-      ${earn.length ? `<h3>🎯 Earn or collect <span class="muted small">not sold on the TP</span></h3>
-        <ul>${earn.map((x) => li(x, `<a href="#" class="small" data-open="${esc(wikiURL(nm(x.id)))}">how to get</a>`)).join('')}</ul>` : ''}
+      ${earn.length ? `<h3 title="Earn or collect: not sold on the TP">🎯</h3>
+        <ul>${earn.map((x) => li(x, `<a href="#" class="small wk" data-open="${esc(wikiURL(nm(x.id)))}" title="How to get it (wiki)">📖</a>`)).join('')}</ul>` : ''}
     </details>`;
   }
 
+  const narrow = matchMedia('(max-width: 600px)');
   function render() {
+    if (!R) return;
     const root = build(S.craftRoot, S.craftQty);
     box.innerHTML = root.rem === 0
-      ? `<p class="cdone">✓ You have ${esc(nm(root.id))}${root.need > 1 ? ` ×${root.need}` : ''}. Nothing left to craft.</p>`
-      : !root.kids.length ? `<p class="muted">${esc(nm(root.id))} has no recipe on the wiki.</p>`
-      : `<div class="cfolds">${missingHTML(root)}${onHandHTML(root)}</div>` + tableHTML(root);
+      ? `<p class="cdone" title="You have it: nothing left to craft">✓ ${esc(nm(root.id))}${root.need > 1 ? ` ×${root.need}` : ''}</p>`
+      : !root.kids.length ? `<p class="muted" title="No recipe on the wiki">∅ ${esc(nm(root.id))}</p>`
+      : `<div class="cfolds">${missingHTML(root)}${onHandHTML(root)}</div>` + (narrow.matches ? treeHTML(root) : tableHTML(root));
     for (const d of box.querySelectorAll('[data-fold]')) d.addEventListener('toggle', () => { S[d.dataset.fold] = d.open; store.save(); });
     st(OWN ? OWN.note : '');
   }
@@ -316,6 +332,7 @@
   $('#c-qty').addEventListener('change', (e) => { S.craftQty = Math.max(1, +e.target.value || 1); store.save(); refresh(false); });
   $('#c-refresh').addEventListener('click', (e) => refresh(e.altKey));
 
+  narrow.addEventListener('change', () => { if (opened && !busy) render(); });
   let opened = false;
   window.craftOpen = () => { if (!opened) { opened = true; refresh(false); } };
   if (S.tab === 'craft') document.querySelector('.tab[data-tab=craft]').click();

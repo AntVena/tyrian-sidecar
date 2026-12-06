@@ -417,3 +417,119 @@ body.mobile .star, body.mobile .wpbtn, body.mobile .tchip, body.mobile .xchip { 
 .favadd .far { display: flex; gap: 4px 6px; align-items: baseline; font-size: 12px; padding: 2px 0; flex-wrap: wrap; }
 .favadd .far .favbtn { padding: 0; }
 .favadd .nm { font-weight: 600; }
+
+/* ---- compact timers: two lines per event, the times on the map line ---- */
+ul.events li { padding: 5px 8px; }
+.ev-main .map { display: flex; align-items: center; gap: 0 6px; min-width: 0; color: var(--muted); }
+.ev-main .map .xtag { flex: none; margin-right: 0; }
+.ev-main .map .mn { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ev-main .map .tm { flex: none; color: var(--text); font-variant-numeric: tabular-nums; }
+.ev-main .map .grp { flex: none; color: var(--accent); white-space: nowrap; }
+.ev-main .map .grp.now { color: #111; background: var(--accent); border-radius: 4px; padding: 0 4px; font-weight: 600; }
+.ev-main .map .wpbtn { flex: none; font-size: 12px; }
+ul.events li.now .cd { color: #8fb8e6; }
+.when .cd { font-size: 14px; }
+.alert-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.alert-row .link { text-decoration: none; font-size: 14px; }
+h2[title], .foot[title] { cursor: help; }
+
+/* ---- phones and narrow windows ---- */
+@media (max-width: 520px) {
+  main { padding: 8px 8px 20px; }
+  header { padding: 6px 8px; }
+  .tchip .tl { display: none; }
+  .tchip { padding: 2px 9px; font-size: 13px; }
+  ul.events { grid-template-columns: 1fr; }
+  ul.events li { grid-template-columns: 22px 1fr auto; gap: 6px; padding: 5px 6px; }
+  .toolbar { gap: 5px; margin-bottom: 6px; }
+  .toolbar input[type=search] { min-width: 0; flex: 1 1 120px; }
+  h2 { margin: 10px 0 5px; }
+  .foot { margin-top: 10px; }
+}
+
+/* ---- compact mastery ---- */
+.keyperms { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; margin: 0 0 8px; }
+.toolbar .grow { flex: 1; }
+button.icon { padding: 4px 9px; min-width: 34px; }
+.region { padding: 6px 8px; }
+.region .rh { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
+.region .rn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.region .rs { flex: none; font-variant-numeric: tabular-nums; }
+.region .rc { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+.region .rc:empty { display: none; }
+.group h3 .n, .group h3 .muted { font-weight: 400; }
+.group h3 .n { color: var(--muted); }
+.mp .top { align-items: baseline; }
+.mp .top .nm { flex: 1; min-width: 0; }
+.mp .wk { flex: none; text-decoration: none; font-size: 14px; }
+.mp .wp { margin: 3px 0 0; }
+.mp .wp .wpchip { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--accent); color: var(--accent); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mp .inotes { display: flex; gap: 4px; }
+@media (max-width: 520px) {
+  .regions { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .mp { padding: 6px 8px; }
+}
+
+/* ---- compact trading post ---- */
+.subtabs { align-items: center; }
+.subtabs .grow { flex: 1; }
+.subtabs button.icon, .subtabs button.help { padding: 4px 10px; }
+.tp-intro { display: flex; flex-wrap: wrap; gap: 3px 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+.tp-intro span { white-space: nowrap; }
+.tp-intro span:not(.muted)::after { content: ' ·'; color: var(--muted); }
+.listhead { margin: 0 0 6px; }
+.plansum { padding: 6px 10px; font-size: 13px; }
+.plansum .chip { vertical-align: 1px; }
+.tcard.big .stats { grid-template-columns: 1fr 1fr; }
+.tcard.big .stat { justify-content: flex-start; gap: 5px; }
+.tcard.big .stat > span { color: var(--muted); }
+.tcard.big .stat > .ar { font-size: 11px; }
+.tcard.big .stat > b { font-size: 13.5px; min-width: 0; }
+.tcard.big .stat > b.pg { color: var(--good); }
+.tcard.big .stat > b.neg, .tpline .neg { color: #e07a5f; }
+.tcard.big .stat small { font-weight: 400; color: var(--muted); font-size: 10.5px; }
+.tpline .pg { color: var(--good); }
+.side .pos { font-size: 12px; }
+.tcard.big .mine .mh { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.idet .kv dt { white-space: nowrap; }
+.idet .obtn a, .idet .obtn button.link { text-decoration: none; font-size: 14px; }
+.tpi .links a { text-decoration: none; font-size: 14px; margin-left: 6px; }
+.focus-h { display: flex; justify-content: space-between; }
+.focus-h .link { text-decoration: none; font-size: 14px; }
+.seasontot { gap: 2px 12px; }
+.seasontot .tl { width: auto; }
+@media (max-width: 520px) {
+  .subtabs .tl, .ftabs .tl, .fsub .tl { display: none; }
+  .subtabs button { padding: 4px 9px; }
+  .ftabs button { padding: 4px 10px; }
+  .cards { gap: 5px; }
+  .tcard.big { padding: 6px 8px; }
+  .tcard.big .sides { gap: 4px; }
+  .tcard.big .side { padding: 4px 6px; }
+  .tcard.big .side .big { font-size: 16px; }
+  .irow > summary { padding: 6px 8px; }
+  .idet { padding: 2px 8px 8px 16px; }
+}
+
+/* ---- crafting: compact text; on phones an indented tree instead of the wide table ---- */
+.cfold summary .muted { font-weight: 400; }
+.cn-s .calt { text-decoration: none; font-size: 13px; padding: 0 2px; }
+.cfold .wk { text-decoration: none; font-size: 14px; }
+.ctree { margin: 8px 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
+.ctree .tkids { margin-left: 9px; padding-left: 8px; border-left: 1px solid var(--line); }
+.ctree summary { list-style: none; cursor: pointer; padding: 4px 2px; }
+.ctree summary::-webkit-details-marker { display: none; }
+.ctree .tstep .cname::before { content: "▾ "; color: var(--muted); font-weight: 400; }
+.ctree details:not([open]) > .tstep .cname::before { content: "▸ "; }
+.ctree .tstep.ready { box-shadow: inset 3px 0 0 var(--accent); padding-left: 6px; border-radius: 3px; }
+.ctree .tstep .cn-s { margin-left: 26px; }
+.ctree .tleaf { display: flex; align-items: center; gap: 8px; padding: 3px 2px; cursor: copy; border-radius: 4px; }
+.ctree .tleaf:nth-child(even) { background: var(--panel-2); }
+.ctree .tleaf.sum { color: var(--good); cursor: default; }
+.ctree .cname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctree .crow { gap: 6px; }
+@media (max-width: 600px) {
+  .cbar { width: 48px; }
+  .ccnt { min-width: 64px; }
+  .cfolds { grid-template-columns: 1fr; gap: 5px; }
+}

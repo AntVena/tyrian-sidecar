@@ -27,40 +27,39 @@
   <!-- ============ TIMERS ============ -->
   <section id="timers" class="panel active">
     <div class="toolbar">
-      <input id="ev-search" type="search" placeholder="Filter events…">
-      <button id="ev-filter-btn" class="ghost">Maps ▾</button>
-      <label class="small"><input type="checkbox" id="ev-starred-only"> ★ only</label>
+      <input id="ev-search" type="search" placeholder="🔍 Events…">
+      <button id="ev-filter-btn" class="ghost" title="Choose which maps' timers to show">🗺 ▾</button>
+      <label class="small" title="Only ★ events"><input type="checkbox" id="ev-starred-only"> ★</label>
     </div>
     <div id="ev-filter" class="filter hidden"></div>
     <div id="ev-types" class="legend" title="Click a type to show only it (click again to show all)"></div>
     <div id="ev-legend" class="legend" title="Click an expansion to show only it (click again to show all)"></div>
     <div class="alert-row small">
-      <select id="alert-mode" title="Desktop notifications for ★ events">
-        <option value="on">🔔 Alerts on</option><option value="60">🔕 Mute for 1 hour</option>
-        <option value="240">🔕 Mute for 4 hours</option><option value="off">🔕 Alerts off</option>
+      <select id="alert-mode" title="Notifications for ★ events">
+        <option value="on">🔔 On</option><option value="60">🔕 1h</option>
+        <option value="240">🔕 4h</option><option value="off">🔕 Off</option>
       </select>
       <span id="alert-muted" class="muted"></span>
-      <span class="alert-lead-wrap">for ★ events, <select id="alert-lead">
-        <option value="1">1 min before start</option><option value="3">3 min before start</option><option value="5">5 min before start</option>
-        <option value="10">10 min before start</option><option value="15">15 min before start</option>
-        <option value="g">at group-by time</option>
+      <span class="alert-lead-wrap" title="When to alert for ★ events: minutes before the start, or when squads usually form (👥)"><select id="alert-lead">
+        <option value="1">⏰ 1m</option><option value="3">⏰ 3m</option><option value="5">⏰ 5m</option>
+        <option value="10">⏰ 10m</option><option value="15">⏰ 15m</option>
+        <option value="g">⏰ 👥</option>
       </select></span>
-      <button id="test-alert" class="link">test</button>
+      <button id="test-alert" class="link" title="Send a test notification">🧪</button>
     </div>
-    <h2>Happening now</h2>
+    <h2 title="Happening now · countdown = time left">▶ Now</h2>
     <ul id="ev-now" class="events"></ul>
-    <h2>Up next <span class="muted small">(next 3 hours)</span></h2>
+    <h2 title="Starting in the next 3 hours · countdown = time to start · 👥 = when squads usually form">⏭ Next 3h</h2>
     <ul id="ev-next" class="events"></ul>
-    <p class="muted small foot">Schedule: Guild Wars 2 Wiki event timer (<span id="ev-src"></span>). Click ⧉ to copy the waypoint, then paste it in game chat.</p>
+    <p class="muted small foot" title="Schedule from the Guild Wars 2 Wiki event timer. ⧉ copies the waypoint: paste it in game chat.">📅 GW2 Wiki <span id="ev-src"></span></p>
   </section>
 
   <!-- ============ MASTERY ============ -->
   <section id="mastery" class="panel">
     <div id="key-box" class="card">
-      <p class="small">Paste a GW2 API key with the <b>account</b> and <b>progression</b> permissions
-        (optional: <b>tradingpost</b> lets the Trading Post tab check your own orders; <b>inventories</b> and <b>characters</b> let it count exactly what you own for seasonal "hold / sell now" advice).
-        Make one at <a href="#" data-open="https://account.arena.net/applications">account.arena.net/applications</a>.
-        It's stored only on this computer.</p>
+      <p class="small keyperms">🔑 GW2 API key <span class="chip ok" title="Needed: mastery progress">account</span><span class="chip ok" title="Needed: mastery progress">progression</span>
+        <span class="chip" title="Optional: the Trading Post tab checks your own orders">+ tradingpost</span><span class="chip" title="Optional: exact counts of what you own (Trading Post, Crafting)">+ inventories</span><span class="chip" title="Optional: counts what's in your characters' bags">+ characters</span><span class="chip" title="Optional: Crafting counts wallet currencies">+ wallet</span>
+        <a href="#" data-open="https://account.arena.net/applications" title="Make one at account.arena.net/applications. It's stored only on this device.">↗ new key</a></p>
       <div class="row">
         <input id="api-key" type="password" placeholder="XXXXXXXX-XXXX-…" autocomplete="off" spellcheck="false">
         <button id="key-save">Load</button>
@@ -71,18 +70,19 @@
     <div id="m-content" class="hidden">
       <div class="toolbar">
         <span id="m-account" class="small muted"></span>
-        <button id="m-refresh" class="ghost" title="Check which points you have now">Refresh progress</button>
-        <button id="m-rebuild" class="ghost" title="Re-download the whole mastery list (new releases are picked up automatically)">Rebuild list</button>
-        <button id="key-change" class="ghost">Change key</button>
+        <span class="grow"></span>
+        <button id="m-refresh" class="ghost icon" title="Check which points you have now">↻</button>
+        <button id="m-rebuild" class="ghost icon" title="Re-download the whole mastery list (new releases are picked up automatically)">🛠</button>
+        <button id="key-change" class="ghost icon" title="Change API key">🔑</button>
       </div>
       <div id="m-regions" class="regions"></div>
       <div class="toolbar">
-        <input id="m-search" type="search" placeholder="Search missing points…">
-        <select id="m-kind">
-          <option value="all">All types</option>
-          <option value="insight">Map insights (explore)</option>
-          <option value="drm">Dragon Response Mission insights</option>
-          <option value="ach">Achievements only</option>
+        <input id="m-search" type="search" placeholder="🔍 Missing points…">
+        <select id="m-kind" title="Which kind of mastery point">
+          <option value="all">All</option>
+          <option value="insight">🧭 Insights</option>
+          <option value="drm">🐉 DRM</option>
+          <option value="ach">🏆 Achievements</option>
         </select>
       </div>
       <div id="m-list"></div>
@@ -92,64 +92,62 @@
   <!-- ============ TRADING POST ============ -->
   <section id="tp" class="panel">
     <div class="subtabs">
-      <button data-tpview="todo" title="Only items that need something from you, biggest first">✅ To do <span class="n" id="tp-n-todo"></span></button>
-      <button data-tpview="mine" title="Everything you bid on, list, or hold for a season">🎒 My items <span class="n" id="tp-n-mine"></span></button>
-      <button data-tpview="ideas" title="What to buy: seasonal holds and steady flips">💡 Ideas</button>
+      <button data-tpview="todo" title="To do: only items that need something from you, biggest first">✅<span class="tl"> To do</span> <span class="n" id="tp-n-todo"></span></button>
+      <button data-tpview="mine" title="My items: everything you bid on, list, or hold for a season">🎒<span class="tl"> Mine</span> <span class="n" id="tp-n-mine"></span></button>
+      <button data-tpview="ideas" title="Ideas: what to buy, seasonal holds and flips">💡<span class="tl"> Ideas</span></button>
+      <span class="grow"></span>
+      <button id="tp-refresh" class="ghost icon" title="Fetch current prices (and any new weekly history)">↻</button>
+      <button id="tp-help" class="ghost help ideas-only" title="What the symbols mean">?</button>
     </div>
     <div id="tp-tabs" class="ftabs ideas-only"></div>
     <div id="tp-subtabs" class="fsub hidden ideas-only" title="Soonest festival first"></div>
-    <p id="tp-intro" class="small muted tp-intro ideas-only hidden">📅 <b>Seasonal</b>: prices that rose in the same weeks of each of the last two years.
-      🔁 <b>Steady flips</b>: items whose buy/sell gap has paid after the 15% TP fees almost every week for six months.
-      ⭐ <b>Favourites</b>: items you picked (☆ on a card, or search in that tab) to flip regularly; shown as flips even when they don't pass the steady-flip tests, with what they fail.
-      <b>Order ~N</b> is roughly how many a top buy order fills before someone outbids it; <b>Sell ~N per listing</b> is how many sell before
-      someone undercuts you, so how often you'd have to relist. <b>Max</b> is the max buy price: the profit shown assumes you pay this or less. Both from the last 14 days, recent days counting more.</p>
+    <div id="tp-intro" class="small tp-intro ideas-only hidden">
+      <span>📅 seasonal: rose the same weeks both past years</span><span>🔁 steady flip: gap paid after fees most weeks for 6 months</span><span>⭐ your favourite</span>
+      <span>🛒 buy · 🏷 sell/list · ≤ max buy price</span><span>💰 in → profit · Ø per item</span><span>🛡 safe sell price · 📈 usual peak</span>
+      <span>⚖️ 🛑 stop point · 📤 what the sell window absorbs</span><span>⏱ how long a top bid / cheapest listing lasts</span>
+      <span>✓Nd sells in N days · 📅 g/n weeks the gap paid</span><span>🐢 slow · ↗↘ drifting · Δ gap before fees</span>
+      <span class="muted">Hover or long-press anything for the details.</span></div>
     <div class="toolbar">
-      <label class="small season-only" title="How far ahead a seasonal rise can be and still count. Also decides which items you own count as seasonal.">I can hold for
+      <label class="small season-only" title="I can hold for… How far ahead a seasonal rise can be and still count. Also decides which items you own count as seasonal.">⏳
         <select id="tp-hold">
-          <option value="4">1 month</option><option value="8">2 months</option>
-          <option value="13">3 months</option><option value="26">6 months</option>
+          <option value="4">1 mo</option><option value="8">2 mo</option>
+          <option value="13">3 mo</option><option value="26">6 mo</option>
         </select></label>
-      <label class="small season-only ideas-only" title="Only items whose price peaked within 3 weeks of the same date in both years"><input type="checkbox" id="tp-regular"> Regular peaks only</label>
-      <label class="small season-only ideas-only" title="How much of what the sell window should absorb (at today's sell rate) to plan on selling. Lower = more room if the season is slow or other sellers pile in.">Plan to sell
+      <label class="small season-only ideas-only" title="Plan to sell this much of what the sell window should absorb (at today's sell rate). Lower = more room if the season is slow or other sellers pile in.">📤
         <select id="tp-sellbuf">
-          <option value="0.5">50% of the window</option><option value="0.6">60% of the window</option><option value="0.7">70% of the window</option>
-          <option value="0.8">80% of the window</option><option value="0.9">90% of the window</option><option value="1">100% (no buffer)</option>
+          <option value="0.5">50%</option><option value="0.6">60%</option><option value="0.7">70%</option>
+          <option value="0.8">80%</option><option value="0.9">90%</option><option value="1">100%</option>
         </select></label>
-      <button id="tp-refresh" class="ghost" title="Fetch current prices (and any new weekly history)">Refresh prices</button>
-      <button id="tp-help" class="ghost help ideas-only" title="What the numbers mean">?</button>
+      <label class="small season-only ideas-only" title="Regular peaks only: the price peaked within 3 weeks of the same date in both years"><input type="checkbox" id="tp-regular"> 🎯</label>
     </div>
     <div class="toolbar ideas-only">
-      <input id="tp-search" type="search" placeholder="Search items…">
-      <select id="tp-sort" title="How to rank the items">
-        <option value="plan">💰 My budget: most total profit</option><option value="real">Realistic: buy-now first, most gold per order</option><option value="gold">Most gold (profit × daily volume)</option><option value="roi">Best % return</option><option value="each">Most profit per item</option>
+      <input id="tp-search" type="search" placeholder="🔍 Items…">
+      <select id="tp-sort" title="How to rank the items: 💰 my budget, most total profit · ⚡ buy-now first, most gold per order · 🪙 profit × daily volume · % best return · Ø most profit per item">
+        <option value="plan">💰 Budget</option><option value="real">⚡ Now</option><option value="gold">🪙 Volume</option><option value="roi">% Return</option><option value="each">Ø Profit</option>
       </select>
     </div>
     <div class="toolbar plan-only ideas-only">
-      <label class="small">Budget <input id="tp-budget" type="number" min="1" step="10" style="width:80px"> gold</label>
-      <label class="small" title="Each time you check you can re-place a buy order at the top (and relist sells)">I check the TP
-        <select id="tp-checks"><option value="1">once a day</option><option value="2">twice a day</option><option value="4">~4× a day</option><option value="8">~8× a day</option></select></label>
-      <label class="small" title="How many different items you're willing to keep orders/listings going for">Juggle up to
-        <select id="tp-slots"><option value="5">5 items</option><option value="10">10 items</option><option value="20">20 items</option><option value="50">50 items</option></select></label>
+      <label class="small" title="Budget in gold">💰 <input id="tp-budget" type="number" min="1" step="10" style="width:70px">g</label>
+      <label class="small" title="How often I check the TP: each time you can re-place a buy order at the top (and relist sells)">👁
+        <select id="tp-checks"><option value="1">1×/d</option><option value="2">2×/d</option><option value="4">4×/d</option><option value="8">8×/d</option></select></label>
+      <label class="small" title="Juggle up to: how many different items you're willing to keep orders/listings going for">📦
+        <select id="tp-slots"><option value="5">5</option><option value="10">10</option><option value="20">20</option><option value="50">50</option></select></label>
     </div>
     <div id="tp-orders" class="mine-only"></div>
     <div id="tp-list" class="ideas-only"></div>
     <p id="tp-status" class="small muted"></p>
-    <p class="muted small foot">Prices &amp; history: <a href="#" data-open="https://datawars2.ie">DataWars2</a> (weekly snapshots, 2 years).
-      These are past patterns, not promises: a new release or a change to drop rates can break them.
-      ⧉ copies the item name for the Trading Post search box.</p>
+    <p class="muted small foot" title="Prices and history: DataWars2 (weekly snapshots, 2 years). These are past patterns, not promises: a new release or a change to drop rates can break them. ⧉ copies the item name for the Trading Post search box.">📈 <a href="#" data-open="https://datawars2.ie">DataWars2</a> · past patterns, not promises</p>
   </section>
   <section id="craft" class="panel">
     <div class="toolbar">
-      <input id="c-target" type="search" placeholder="Item to craft (wiki name)…" title="Type an item's name as the wiki spells it, then press Enter">
-      <button id="c-go" class="ghost">Show recipe</button>
-      <label class="small" title="How many of the item to make">Make <input id="c-qty" type="number" min="1" step="1" style="width:56px"></label>
-      <button id="c-refresh" class="ghost" title="Count what you own again and fetch prices (Option-click also re-reads every recipe)">Refresh</button>
+      <input id="c-target" type="search" placeholder="⚒ Item (wiki name)…" title="Type an item's name as the wiki spells it, then press Enter">
+      <button id="c-go" class="ghost icon" title="Show recipe">→</button>
+      <label class="small" title="How many of the item to make">× <input id="c-qty" type="number" min="1" step="1" style="width:52px"></label>
+      <button id="c-refresh" class="ghost icon" title="Count what you own again and fetch prices (Option-click also re-reads every recipe)">↻</button>
     </div>
     <div id="craft-body"></div>
     <p id="c-status" class="small muted"></p>
-    <p class="muted small foot">Raw materials in the first column; each step to the right spans the inputs it uses, ending with the finished item.
-      What you own is taken off first: materials you have enough of move to “Already on hand”, and finished steps fold away.
-      Click a material to copy its name for the TP search. Recipes from the <a href="#" data-open="https://wiki.guildwars2.com">GW2 wiki</a>; what you own and prices from the official API. Table format by Michael Chu, <a href="#" data-open="https://www.cookingforengineers.com">Cooking For Engineers</a>, as used by <a href="#" data-open="https://recipetables.com">recipetables.com</a>.</p>
+    <p class="muted small foot" title="Raw materials first; each step spans the inputs it uses, ending with the finished item (on a phone: the finished item on top, each step's inputs under it). What you own is taken off first: materials you have enough of move to ✓ (on hand), and finished steps fold away. Click a material to copy its name for the TP search. What you own and prices come from the official API.">📖 <a href="#" data-open="https://wiki.guildwars2.com">GW2 wiki</a> · table: Michael Chu, <a href="#" data-open="https://www.cookingforengineers.com">Cooking For Engineers</a> / <a href="#" data-open="https://recipetables.com">recipetables.com</a></p>
   </section>
 </main>
 

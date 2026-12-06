@@ -248,7 +248,7 @@ function paintAlertMode() {
     // show the remaining mute as its own option so the select reads correctly
     let o = sel.querySelector('option[data-muted]');
     if (!o) { o = document.createElement('option'); o.dataset.muted = '1'; o.value = ''; sel.prepend(o); }
-    o.textContent = `🔕 Muted until ${fmtLocal(S.alertMuteUntil)}`; sel.value = '';
+    o.textContent = `🔕 → ${fmtLocal(S.alertMuteUntil)}`; sel.value = '';
   } else sel.querySelector('option[data-muted]')?.remove();
   document.querySelector('.alert-lead-wrap').classList.toggle('dim', alertsMuted());
 }
@@ -302,8 +302,8 @@ function renderTypeLegend() {
   }
   S.typeSel = (S.typeSel || []).filter((t) => present.has(t));
   $('#ev-types').innerHTML = TYPES.filter(([k]) => present.has(k)).map(([k, sym, label, tip]) =>
-    `<button class="tchip ${S.typeSel.includes(k) ? 'on' : ''} ${S.typeSel.length && !S.typeSel.includes(k) ? 'off' : ''}" data-type="${k}" title="${esc(tip)} — click to add/remove; none selected shows all">${sym} ${esc(label)}</button>`).join('')
-    + (S.typeSel.length ? ' <button class="link small" data-type-clear>show all</button>' : '');
+    `<button class="tchip ${S.typeSel.includes(k) ? 'on' : ''} ${S.typeSel.length && !S.typeSel.includes(k) ? 'off' : ''}" data-type="${k}" title="${esc(tip)} — click to add/remove; none selected shows all">${sym}<span class="tl"> ${esc(label)}</span></button>`).join('')
+    + (S.typeSel.length ? ' <button class="link small" data-type-clear title="Show all">✕</button>' : '');
 }
 $('#ev-types').addEventListener('click', (e) => {
   const b = e.target.closest('[data-type]'); if (!b) return;
@@ -315,7 +315,7 @@ function renderLegend() {
   const cats = new Set(Object.values(EVENTS).map((e) => e.category));
   $('#ev-legend').innerHTML = EXPANSIONS.filter(([c]) => cats.has(c)).map(([c, s, col]) =>
     `<button class="xchip ${S.expSel.includes(c) ? 'on' : ''} ${S.expSel.length && !S.expSel.includes(c) ? 'off' : ''}" style="--x:${col}" data-exp="${esc(c)}" title="${esc(c)} — click to add/remove; none selected shows all">${esc(s)}</button>`).join('')
-    + (S.expSel.length ? ' <button class="link small" data-exp-clear>show all</button>' : '');
+    + (S.expSel.length ? ' <button class="link small" data-exp-clear title="Show all">✕</button>' : '');
 }
 $('#ev-legend').addEventListener('click', (e) => {
   const b = e.target.closest('[data-exp]'); if (!b) return;
@@ -338,12 +338,6 @@ function groupLead(o) {
   return o.types.includes('meta') || o.types.includes('instance') ? 10 : 5;
 }
 const alertLeadMs = (o) => (S.alertLead === 'g' ? groupLead(o) : +S.alertLead) * 6e4;
-function lfgHint(o) {
-  if (o.types.includes('pvp')) return 'PvP lobby: just queue';
-  if (o.types.includes('cycle')) return '';
-  const sq = SQUAD_NAMES[o.name];
-  return `LFG › Open World${sq ? ` · squads often say “${sq}”` : ''}`;
-}
 
 function wpName(chat) {
   if (!WP) return '';
@@ -355,21 +349,20 @@ function liHTML(o, now, isNow) {
   const soon = !isNow && o.s - now <= alertLeadMs(o);
   const lead = groupLead(o), groupAt = o.s - lead * 6e4;
   const dur = Math.round((o.e - o.s) / 6e4);
+  // the countdown: time left for a running event, time to its start for a coming one (the section says which)
   const when = isNow
-    ? `<div class="lbl">ends in</div><div class="cd" data-t="${o.e}">${fmtCountdown(o.e - now)}</div>`
-    : `<div class="lbl">starts in</div><div class="cd" data-t="${o.s}">${fmtCountdown(o.s - now)}</div>`;
+    ? `<div class="cd" data-t="${o.e}" title="Ends in">${fmtCountdown(o.e - now)}</div>`
+    : `<div class="cd" data-t="${o.s}" title="Starts in">${fmtCountdown(o.s - now)}</div>`;
+  const sq = SQUAD_NAMES[o.name];
   const grp = isNow || !lead ? ''
-    : now >= groupAt ? ` · <span class="grp now" title="Squads usually form about ${lead} min before">👥 group now</span>`
-    : ` · <span class="grp" title="Squads usually form about ${lead} min before">👥 group by ${fmtLocal(groupAt)}</span>`;
-  const lfg = lfgHint(o);
+    : `<span class="grp ${now >= groupAt ? 'now' : ''}" title="Squads usually form about ${lead} min before${o.types.includes('pvp') ? '' : ` · LFG › Open World${sq ? `, squads often say “${esc(sq)}”` : ''}`}">👥${now >= groupAt ? '' : ' ' + fmtLocal(groupAt)}${sq ? ' ' + esc(sq) : ''}</span>`;
   const wpn = o.wpChat ? (wpName(o.wpChat) || 'Waypoint') : '';
-  const wp = o.wpChat ? `<button class="wpbtn" data-chat="${esc(o.wpChat)}" title="Copy ${esc(o.wpChat)} — paste in game chat and click it${o.wpBorrowed ? ' (waypoint for this map\'s meta)' : ''}">📍 ${esc(wpn)} ⧉</button>` : '';
-  const times = `<div class="times">🕑 ${isNow ? `started ${fmtLocal(o.s)}` : `starts ${fmtLocal(o.s)}`} · ends ${fmtLocal(o.e)} <span class="muted">(${dur} min)</span>${grp}</div>`
-    + (wp || (lfg && !isNow) ? `<div class="lfg">${wp}${wp && lfg && !isNow ? ' · ' : ''}${lfg && !isNow ? `<span title="Apps can't see the in-game LFG list, so check it in game">${esc(lfg)}</span>` : ''}</div>` : '');
+  const wp = o.wpChat ? `<button class="wpbtn" data-chat="${esc(o.wpChat)}" title="${esc(wpn)}: copy ${esc(o.wpChat)}, paste in game chat and click it${o.wpBorrowed ? ' (waypoint for this map\'s meta)' : ''}">📍⧉</button>` : '';
+  const times = `<span class="tm" title="${isNow ? 'Started' : 'Starts'} ${fmtLocal(o.s)}, ends ${fmtLocal(o.e)} (${dur} min)">${fmtLocal(o.s)}–${fmtLocal(o.e)}</span>`;
   return `<li class="${isNow ? 'now' : ''} ${soon ? 'soon' : ''} ${starred ? 'starred' : ''}" style="--x:${x.col}">
     <button class="star ${starred ? 'on' : ''}" data-star="${esc(sk)}" title="Star: get an alert before it starts">${starred ? '★' : '☆'}</button>
     <div class="ev-main"><div class="name"><span class="tsym" title="${esc(o.types.map((t) => TYPE[t].label).join(' + '))}">${o.types.map((t) => TYPE[t].sym).join('')}</span><a href="#" data-open="${esc(wikiURL(o.link || o.name))}">${esc(o.name)}</a></div>
-      <div class="map"><span class="xtag" title="${esc(o.cat)}">${esc(x.short)}</span>${esc(o.map)}</div>${times}</div>
+      <div class="map"><span class="xtag" title="${esc(o.cat)}">${esc(x.short)}</span><span class="mn" title="${esc(o.map)}">${esc(o.map)}</span>${times}${grp}${wp}</div></div>
     <div class="when">${when}</div>
   </li>`;
 }
@@ -392,8 +385,8 @@ async function renderTimers() {
   const keep = (o) => (!q || (o.name + ' ' + o.map).toLowerCase().includes(q)) && (!S.starredOnly || S.starred[o.key + '/' + o.seg]) && (!S.expSel.length || S.expSel.includes(o.cat)) && (!S.typeSel.length || o.types.some((t) => S.typeSel.includes(t)));
   const all = found.filter(keep);
   const cur = all.filter((o) => o.s <= now).sort((a, b) => a.e - b.e), next = all.filter((o) => o.s > now);
-  $('#ev-now').innerHTML = cur.map((o) => liHTML(o, now, true)).join('') || '<li class="empty">Nothing matching right now.</li>';
-  $('#ev-next').innerHTML = next.map((o) => liHTML(o, now, false)).join('') || '<li class="empty">Nothing matching in the next 3 hours.</li>';
+  $('#ev-now').innerHTML = cur.map((o) => liHTML(o, now, true)).join('') || '<li class="empty" title="Nothing matching right now">∅</li>';
+  $('#ev-next').innerHTML = next.map((o) => liHTML(o, now, false)).join('') || '<li class="empty" title="Nothing matching in the next 3 hours">∅</li>';
 }
 document.addEventListener('click', (e) => {
   const st = e.target.closest('[data-star]');
@@ -851,7 +844,8 @@ function isDone(d) { const a = mAcct.ach[d.id]; return !!(a && a.done); }
 
 function renderMastery() {
   if (!mDefs || !mAcct) return;
-  $('#m-account').textContent = `${mAcct.name} · progress as of ${fmtWhen(mAcct.at)}`;
+  $('#m-account').textContent = `👤 ${mAcct.name} · 🕑 ${fmtWhen(mAcct.at)}`;
+  $('#m-account').title = `${mAcct.name}: progress as of ${fmtWhen(mAcct.at)}`;
   const earnedAPI = {};
   if (mAcct.pts && mAcct.pts.totals) for (const t of mAcct.pts.totals) earnedAPI[t.region] = t;
 
@@ -863,11 +857,11 @@ function renderMastery() {
     const left = (k) => defs.filter((d) => kindOf(d) === k && !isDone(d)).length;
     const mi = left('insight'), md = left('drm'), ma = left('ach');
     const t = earnedAPI[r];
-    return `<div class="region ${mSel === r ? 'sel' : ''}" data-region="${r}">
-      <div class="rn">${esc(label)}</div>
-      <div class="rs">${done} / ${defs.length} earned${t ? ` · ${t.spent}/${t.earned} spent` : ''}<br>
-        <span class="miss">${mi} to explore</span>${md ? ` · <span class="miss">${md} in DRMs</span>` : ''} · <span class="miss">${ma} achievements</span></div>
-      <div class="bar"><i style="width:${(done / defs.length) * 100}%"></i></div></div>`;
+    const chip = (n, sym, tip) => (n ? `<span class="chip warn" title="${n} ${tip}">${sym} ${n}</span>` : '');
+    return `<div class="region ${mSel === r ? 'sel' : ''}" data-region="${r}" title="${esc(label)}: ${done} of ${defs.length} earned${t ? `, ${t.spent} of ${t.earned} spent` : ''}">
+      <div class="rh"><span class="rn">${esc(label)}</span><span class="rs">${done}/${defs.length}</span></div>
+      <div class="bar"><i style="width:${(done / defs.length) * 100}%"></i></div>
+      <div class="rc">${done === defs.length ? '<span class="chip ok">✓</span>' : chip(mi, '🧭', 'insights to explore') + chip(md, '🐉', 'insights inside Dragon Response Missions') + chip(ma, '🏆', 'achievements')}</div></div>`;
   }).join('');
   document.querySelectorAll('.region').forEach((el) => el.addEventListener('click', () => {
     mSel = mSel === el.dataset.region ? null : el.dataset.region; S.mSel = mSel; store.save(); renderMastery();
@@ -879,7 +873,7 @@ function renderMastery() {
     && (!mSel || d.region === mSel)
     && (kind === 'all' || kind === kindOf(d))
     && (!q || [d.name, d.req, d.cat, d.map, d.area, d.wp].join(' ').toLowerCase().includes(q)));
-  if (!miss.length) { $('#m-list').innerHTML = '<p class="empty">Nothing missing here — nice!</p>'; return; }
+  if (!miss.length) { $('#m-list').innerHTML = '<p class="empty" title="Nothing missing here">✓</p>'; return; }
 
   // group: region -> map insights per map -> Dragon Response Mission insights -> achievement categories
   const order = Object.fromEntries(REGIONS.map((r, i) => [r[0], i]));
@@ -895,8 +889,9 @@ function renderMastery() {
   });
   $('#m-list').innerHTML = keys.map((k) => {
     const [r, type, title] = k.split('|'), items = groups[k].sort((a, b) => a.name.localeCompare(b.name));
-    const head = type === '0' ? `🧭 Explore: ${title}` : type === '1' ? `🐉 ${title} (only inside the mission)` : title;
-    return `<div class="group"><h3>${esc(regionName(r))} — ${esc(head)} <span class="muted">(${items.length})</span></h3>` +
+    const head = type === '0' ? `🧭 ${title}` : type === '1' ? '🐉 DRM' : `🏆 ${title}`;
+    const tip = type === '0' ? `Insights to explore in ${title}` : type === '1' ? 'Dragon Response Missions: only inside the mission' : `Achievements: ${title}`;
+    return `<div class="group"><h3 title="${esc(regionName(r))} · ${esc(tip)}">${mSel ? '' : `<span class="muted">${esc(regionName(r))} ·</span> `}${esc(head)} <span class="n">${items.length}</span></h3>` +
       items.map((d) => d.insight ? insightHTML(d) : achHTML(d)).join('') + '</div>';
   }).join('');
   document.querySelectorAll('#m-list img[data-wimg]').forEach((el) => imgObserver.observe(el));
@@ -908,13 +903,13 @@ function kindOf(d) { return d.insight ? (d.drm ? 'drm' : 'insight') : 'ach'; }
 function insightHTML(d) {
   const spot = d.drm ? 'Dragon Response Mission: ' + d.map : d.name.replace(/^.*?\bInsight:\s*/, '');
   // waypoint button right next to the title: one click copies the chat link -> paste in GW2 chat, click it, teleport
-  const wpBtn = d.wp ? `<button class="wpchip" data-chat="${esc(d.wpLink)}" title="Copy ${esc(d.wpLink)} — paste into GW2 chat and click it to open the map there${d.wpNearest ? ' (nearest waypoint, the wiki names none)' : ''}">⧉ ${esc(d.wp)}${d.wpNearest ? '*' : ''}</button>` : '';
-  return `<div class="mp insight ${d.drm ? 'drm' : ''}"><div class="top"><span class="nm">${esc(spot)}${d.area ? ` <span class="muted">· ${esc(d.area)}</span>` : ''}</span>${wpBtn}</div>
-    ${d.wpNearest ? `<div class="wp muted">* nearest waypoint${d.drm ? ' to the mission area' : ''}; the wiki doesn't name one</div>` : ''}
+  const wpBtn = d.wp ? `<button class="wpchip" data-chat="${esc(d.wpLink)}" title="${esc(d.wp)}: copy ${esc(d.wpLink)}, paste into GW2 chat and click it to open the map there${d.wpNearest ? ` (≈ nearest waypoint${d.drm ? ' to the mission area' : ''}: the wiki names none)` : ''}">📍${d.wpNearest ? '≈' : ''} ${esc(d.wp)} ⧉</button>` : '';
+  return `<div class="mp insight ${d.drm ? 'drm' : ''}"><div class="top"><span class="nm">${esc(spot)}${d.area ? ` <span class="muted">· ${esc(d.area)}</span>` : ''}</span>
+      <a class="wk" href="#" data-open="${esc(wikiURL(d.wiki || d.name))}" title="Wiki page">📖</a></div>
+    ${wpBtn ? `<div class="wp">${wpBtn}</div>` : ''}
     <div class="ibody">${shotsHTML(d)}<div class="itext">
       ${(d.route || []).length ? routeHTML(d.route) : `<div class="req">${esc(d.req)}</div>`}
-      ${(d.notes || []).length ? `<div class="inotes"><b>Notes</b>${routeHTML(d.notes)}</div>` : ''}</div></div>
-    <div class="links"><a href="#" data-open="${esc(wikiURL(d.wiki || d.name))}">Wiki page</a></div></div>`;
+      ${(d.notes || []).length ? `<div class="inotes" title="Notes">📝${routeHTML(d.notes)}</div>` : ''}</div></div></div>`;
 }
 // v4 lists kept routes as plain strings; v5 as [depth, text]
 function routeHTML(lines) {
@@ -944,10 +939,10 @@ function achHTML(d) {
   const a = mAcct.ach[d.id];
   const prog = a && a.max ? `${a.current || 0} / ${a.max}` : (d.max > 1 ? `0 / ${d.max}` : '');
   return `<div class="mp"><div class="top"><span class="nm">${esc(d.name)}</span>
-    <span class="prog">${esc(prog)}</span></div>
-    ${d.req ? `<div class="req">${esc(d.req)}</div>` : ''}
-    <div class="links"><a href="#" data-open="${esc(wikiURL(d.name))}">Where / how (wiki)</a>
-    <a href="#" data-open="${esc('https://gw2efficiency.com/account/achievements?filter.search=' + encodeURIComponent(d.name))}">gw2efficiency</a></div></div>`;
+    <span class="prog">${esc(prog)}</span>
+    <a class="wk" href="#" data-open="${esc(wikiURL(d.name))}" title="Where / how (wiki)">📖</a>
+    <a class="wk" href="#" data-open="${esc('https://gw2efficiency.com/account/achievements?filter.search=' + encodeURIComponent(d.name))}" title="gw2efficiency">📊</a></div>
+    ${d.req ? `<div class="req">${esc(d.req)}</div>` : ''}</div>`;
 }
 
 // ================================================================= UPDATES

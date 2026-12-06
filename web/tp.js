@@ -43,7 +43,7 @@
   }
   const festRange = ([, , a, b]) => [a, b].map((md) => new Date(`2000-${md}T00:00:00Z`)
     .toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' })).join('–');
-  const festWhen = (d) => (d === 0 ? 'now' : d <= 13 ? `in ${d}d` : d <= 62 ? `in ${Math.round(d / 7)} wk` : `in ${Math.round(d / 30.4)} mo`);
+  const festWhen = (d) => (d === 0 ? 'now' : d <= 13 ? `${d}d` : d <= 62 ? `${Math.round(d / 7)}w` : `${Math.round(d / 30.4)}mo`);
   // The tab a seasonal idea belongs to: its festival, or '-' (rises outside any festival).
   const subOf = (o) => (o.fest ? o.fest.n : '-');   // festival subtab of a seasonal idea
 
@@ -267,18 +267,17 @@
   }
   const rate = (x) => (x >= 10 ? Math.round(x).toLocaleString() : x.toFixed(1));
   const lifeTxt = (hrs) => (hrs < 1 ? 'under an hour' : hrs >= 24 ? 'a day or more' : `~${Math.round(hrs)}h`);
+  const lifeShort = (hrs) => (hrs < 1 ? '<1h' : hrs >= 24 ? '24h+' : `${Math.round(hrs)}h`);
   function fillHTML(fd, profit) {
-    if (!fd) return 'Order size: not enough recent hourly data';
+    if (!fd) return '<span class="muted" title="Not enough recent hourly data to size an order">🛒 ?</span>';
     const n = niceCount(fd.est);
-    let html = `<b>Order ~${n.toLocaleString()}</b> <span class="muted">· ~${rate(fd.perH)}/h sell into buy orders and a top bid usually lasts ${lifeTxt(fd.topH)} before it's outbid`
-      + (profit > 0 ? ` · ≈ ${coins(profit * n)} per order` : '') + '</span>';
+    let html = `<span title="Order size: ~${rate(fd.perH)}/h sell into buy orders and a top bid usually lasts ${lifeTxt(fd.topH)} before it's outbid"><b>🛒 ~${n.toLocaleString()}</b>`
+      + ` <span class="muted">${rate(fd.perH)}/h · ⏱ ${lifeShort(fd.topH)}${profit > 0 ? ` · ≈ ${coins(profit * n)}` : ''}</span></span>`;
     // sell side: a data point, not part of the ranking
     const per = niceCount(fd.sEst), relists = Math.max(1, Math.ceil(n / per));
     const effort = relists <= 2 ? 'easy' : relists <= 6 ? 'some' : 'slow';
-    const perList = profit > 0 ? ` · ≈ ${coins(profit * Math.min(per, n))} per listing` : '';
-    html += `<div class="sellside ${effort}"><b>Sell ~${Math.min(per, n).toLocaleString()} per listing</b>`
-      + ` <span class="muted">before you're undercut (~${rate(fd.sPerH)}/h bought from listings; the cheapest listing usually lasts ${lifeTxt(fd.lowH)})`
-      + ` → ${relists === 1 ? 'one listing clears the order' : `~${relists} listings to sell all ${n.toLocaleString()}`}${perList}</span></div>`;
+    html += `<div class="sellside ${effort}" title="~${Math.min(per, n).toLocaleString()} sell per listing before you're undercut (~${rate(fd.sPerH)}/h bought from listings; the cheapest listing usually lasts ${lifeTxt(fd.lowH)}) → ${relists === 1 ? 'one listing clears the order' : `~${relists} listings to sell all ${n.toLocaleString()}`}">`
+      + `<b>🏷 ~${Math.min(per, n).toLocaleString()}</b> <span class="muted">${rate(fd.sPerH)}/h · ⏱ ${lifeShort(fd.lowH)} · ${relists}×🏷${profit > 0 ? ` · ≈ ${coins(profit * Math.min(per, n))}` : ''}</span></div>`;
     return html;
   }
   function pumpFills() {
@@ -297,20 +296,18 @@
   }
   // The one-line answer at the top of each idea: how many to buy, at what, and what it should make.
   function actHTML(fd, a) {
-    if (!fd) return '🛒 <b>Buy a small batch</b> <span class="muted">(not enough recent data to size the order)</span>';
+    if (!fd) return '<span title="Not enough recent data to size the order: buy a small batch">🛒 <b>?</b> small batch</span>';
     const so = a.id && ideaSeason[a.id];
     if (so) {
       const z = seasonSize(so, fd);
-      if (z.qty < 1) return '🛑 <b>Skip</b> <span class="muted">— it sells too slowly to clear even one batch in the sell window</span>';
-      return `🛒 <b>Buy up to ${z.qty.toLocaleString()}</b>${a.when ? ` ${a.when}` : ''} · max ${coins(+a.price)} each → <b>sell</b>${a.sellwhen ? ` ${a.sellwhen}` : ''} at ~${coins(+a.sell)}`
-        + ` · ≈ <b class="pg">${coins(z.profit)}</b> profit <span class="muted">(stops at ${Math.round(sellBuf() * 100)}% of what the sell window absorbs)</span>`;
+      if (z.qty < 1) return '<span title="It sells too slowly to clear even one batch in the sell window">🛑 <b>Skip</b></span>';
+      return `<span title="Buy up to ${z.qty.toLocaleString()}${a.when ? ' ' + esc(a.when) : ''}, paying at most ${esc(coinsTxt(+a.price))} each; sell${a.sellwhen ? ' ' + esc(a.sellwhen) : ''} at ~${esc(coinsTxt(+a.sell))}. Stops at ${Math.round(sellBuf() * 100)}% of what the sell window absorbs.">🛒 <b>${z.qty.toLocaleString()}</b>${a.when ? ` ${a.when}` : ''} ≤ ${coins(+a.price)} → 🏷${a.sellwhen ? ` ${a.sellwhen}` : ''} ~${coins(+a.sell)} · <b class="pg">+${coins(z.profit)}</b></span>`;
     }
     const n = niceCount(fd.est), per = Math.min(niceCount(fd.sEst), n), listings = Math.max(1, Math.ceil(n / per));
     const profit = +a.profit;
-    return `🛒 <b>Buy ${n.toLocaleString()}</b>${a.when ? ` ${a.when}` : ''} · <span title="Max buy price: the profit shown assumes you pay this or less">max ${coins(+a.price)} each</span>`
-      + ` → <b>sell</b>${a.sellwhen ? ` ${a.sellwhen}` : ''} at ~${coins(+a.sell)}`
-      + ` in ${listings === 1 ? 'one listing' : `~${listings} listings`}`
-      + (profit > 0 ? ` · ≈ <b class="pg">${coins(profit * n)}</b> profit` : '');
+    return `<span title="Buy ${n.toLocaleString()}${a.when ? ' ' + esc(a.when) : ''}, paying at most ${esc(coinsTxt(+a.price))} each; sell at ~${esc(coinsTxt(+a.sell))} in ${listings === 1 ? 'one listing' : `~${listings} listings`}">`
+      + `🛒 <b>${n.toLocaleString()}</b>${a.when ? ` ${a.when}` : ''} ≤ ${coins(+a.price)} → 🏷${a.sellwhen ? ` ${a.sellwhen}` : ''} ~${coins(+a.sell)}`
+      + `${listings > 1 ? ` · ${listings}×🏷` : ''}${profit > 0 ? ` · <b class="pg">+${coins(profit * n)}</b>` : ''}</span>`;
   }
   function paintFillFor(id) {
     const fd = FILL[id];
@@ -477,9 +474,10 @@
   function planLine(o) {
     const p = o.plan; if (!p) return '';
     const per = p.perDay >= 10 ? Math.round(p.perDay).toLocaleString() : p.perDay.toFixed(1);
+    const part = p.partial ? ' <span class="chip warn" title="Budget-limited">💰½</span>' : '';
     return p.steady
-      ? `<div class="planl">📦 <b>Your plan:</b> flip ~${per} a day for a week (${p.qty.toLocaleString()} total) · ~${coins(sv(p.capital))} tied up in stock → ≈ <b>${coins(sv(p.profit))}</b> profit/week${p.partial ? ' <span class="muted">(budget-limited)</span>' : ''}</div>`
-      : `<div class="planl">📦 <b>Your plan:</b> buy ${p.qty.toLocaleString()} over ~${p.buyDays} days (~${per} a day) · ${coins(sv(p.capital))} in → ≈ <b>${coins(sv(p.profit))}</b> profit${p.partial ? ' <span class="muted">(budget-limited)</span>' : ''}</div>`;
+      ? `<div class="planl" title="Your plan: flip ~${per} a day for a week (${p.qty.toLocaleString()} total) with ~${esc(coinsTxt(sv(p.capital)))} tied up in stock">📦 ${per}/d × 7d · 💰 ${coins(sv(p.capital))} → <b class="pg">+${coins(sv(p.profit))}</b>/wk${part}</div>`
+      : `<div class="planl" title="Your plan: buy ${p.qty.toLocaleString()} over ~${p.buyDays} days (~${per} a day)">📦 ${p.qty.toLocaleString()} · ${p.buyDays}d · 💰 ${bigCoins(sv(p.capital))} → <b class="pg">+${bigCoins(sv(p.profit))}</b>${part}</div>`;
   }
 
   function renderKeep() { const y = window.scrollY; render(); window.scrollTo(0, y); }
@@ -534,11 +532,13 @@
       // favourites stay on screen even when the plan leaves them out: planned ones first
       const rest = tab === 'fav' ? list.filter((o) => !P.rows.includes(o)) : [];
       list.length = 0; list.push(...P.rows, ...rest);
-      const g = (c) => coins(sv(c));
+      const g = (c) => bigCoins(sv(c));
       const pq = P.rows.reduce((t, o) => t + (o.plan.steady ? 0 : o.plan.qty), 0), pi = P.rows.reduce((t, o) => t + (o.plan.steady ? 0 : o.plan.capital), 0);
-      planHead = `<div class="plansum">💰 <b>Plan for ${g(P.budget)}</b>: ${P.rows.length} items · <b>${g(P.invested)}</b> invested${pq ? ` <span class="muted">(seasonal avg ${coins(pi / pq)}/item)</span>` : ''} → ≈ <b class="pg">${g(P.profit)}</b> expected profit total
-        <div class="small muted">${need.length ? `Still estimating order sizes for ${need.length} more items; the plan will update. ` : ''}Seasonal profits arrive when you sell (see each sell window); flip profits are per week of flipping.
-        ${P.budget - P.invested > 10000 && !need.length ? ` <b>${g(P.budget - P.invested)} can't be put to work</b> with ${+S.tpSlots || 10} items at this checking rate (they only absorb ~${g(P.room)}) — juggle more items or check more often to use it.` : ''}</div></div>`;
+      const idle = P.budget - P.invested > 10000 && !need.length;
+      planHead = `<div class="plansum" title="Plan for ${esc(coinsTxt(sv(P.budget)))}: ${P.rows.length} items, ${esc(coinsTxt(sv(P.invested)))} invested${pq ? ` (seasonal avg ${esc(coinsTxt(Math.round(pi / pq)))}/item)` : ''} → ≈ ${esc(coinsTxt(sv(P.profit)))} expected profit. Seasonal profits arrive when you sell; flip profits are per week.">`
+        + `💰 <b>${g(P.budget)}</b> → <b>${P.rows.length}</b>📦 · ${g(P.invested)} in → <b class="pg">+${g(P.profit)}</b>`
+        + `${need.length ? ` <span class="chip warn" title="Still estimating order sizes for ${need.length} more items; the plan will update">⏳ ${need.length}</span>` : ''}`
+        + `${idle ? ` <span class="chip bad" title="${esc(coinsTxt(sv(P.budget - P.invested)))} can't be put to work with ${+S.tpSlots || 10} items at this checking rate (they only absorb ~${esc(coinsTxt(sv(P.room)))}): juggle more items or check more often">💤 ${g(P.budget - P.invested)}</span>` : ''}</div>`;
     }
     if (sortBy === 'real') {
       // make sure the strongest candidates have real order-size estimates before ranking on them
@@ -552,11 +552,11 @@
     const asOf = new Date(D.ts);
     const focus = list.find((o) => o.id === S.tpFocus) || null;
     shownIds = new Set(list.map((o) => o.id));
-    $('#tp-list').innerHTML = festHead(sub) + (tab === 'fav' ? favHead(q, favIds) : '') + planHead + `<p class="small muted">Showing ${list.length} of ${total} items · prices as of ${fmtWhen(D.ts)}${Date.now() - D.ts > 12 * 36e5 ? ' <b>(old — press Refresh prices)</b>' : ''}</p>` + (focus && focus.kind !== 'steady' ? `<p class="tp-legend">Charts:<i style="color:#f4f2ec"></i>this year<i style="color:var(--accent)"></i>last year<i style="color:#7f8aa3;border-top-style:dashed"></i>2 years ago · scaled to each year's price on today's date · <span class="when-buy">▮ buy</span> <span class="when-sell">▮ sell</span> windows</p>` : '') +
-      (focus ? `<div class="focus"><div class="focus-h">📌 <b>Details</b> <span class="muted">— click any card to show it here</span> <button class="link" id="tp-unfocus">close</button></div>${rowHTML(focus, H)}</div>` : '')
+    $('#tp-list').innerHTML = festHead(sub) + (tab === 'fav' ? favHead(q, favIds) : '') + planHead + `<p class="small muted listhead" title="Showing ${list.length} of ${total} items · prices as of ${fmtWhen(D.ts)}">${list.length}/${total} · 🕑 ${fmtWhen(D.ts)}${Date.now() - D.ts > 12 * 36e5 ? ' <span class="chip bad" title="Prices are old: press ↻">⚠ old</span>' : ''}</p>` + (focus && focus.kind !== 'steady' ? `<p class="tp-legend" title="Same calendar weeks stacked, each year scaled to its own price on today's date">📈<i style="color:#f4f2ec"></i>now<i style="color:var(--accent)"></i>−1y<i style="color:#7f8aa3;border-top-style:dashed"></i>−2y · <span class="when-buy">▮ 🛒</span> <span class="when-sell">▮ 🏷</span></p>` : '') +
+      (focus ? `<div class="focus"><div class="focus-h" title="Details: click any card to show it here">📌 <button class="link" id="tp-unfocus" title="Close">✕</button></div>${rowHTML(focus, H)}</div>` : '')
       + '<div id="tp-totals" class="seasontot small"></div>'
       + (list.length ? `<div class="cards">${list.map((o) => (o.kind === 'steady' ? flipCardHTML(o, focus) : bigCardHTML(o, focus))).join('')}</div>`
-        : tab === 'fav' && !favIds.length ? '' : '<p class="empty">Nothing matches.</p>');
+        : tab === 'fav' && !favIds.length ? '' : '<p class="empty" title="Nothing matches">∅</p>');
     document.querySelectorAll('#tp-list [data-fill]').forEach((el) => { if (!showFill(el)) fillObserver.observe(el); });
     shownSeason = list.filter((o) => o.kind !== 'steady');
     paintTotals();
@@ -590,9 +590,9 @@
     }
     if (!n) { el.innerHTML = ''; return; }
     el.title = `${n} seasonal ideas, ${qty.toLocaleString()} items: invested (average per item) → expected profit in total; safe = if prices only reach the safe price. Planning to sell ${Math.round(sellBuf() * 100)}% of each window.`;
-    el.innerHTML = `<span class="tl">📅 ${n} ideas · ${qty.toLocaleString()} items${waiting ? ` <span class="muted">(${waiting} sizing…)</span>` : ''}</span>`
-      + `<span>Invested <b>${coins(sv(inv))}</b></span><span>Profit <b class="pg">+${coins(sv(prof))}</b></span>`
-      + `<span>Avg / item <b>${coins(inv / qty)}</b></span><span>Profit / item <b class="pg">+${coins(prof / qty)}</b></span>`;
+    el.innerHTML = `<span class="tl">📅 ${n} · 📦 ${qty.toLocaleString()}${waiting ? ` <span class="chip warn" title="${waiting} still sizing">⏳ ${waiting}</span>` : ''}</span>`
+      + `<span title="Invested → profit">💰 <b>${bigCoins(sv(inv))}</b> → <b class="pg">+${bigCoins(sv(prof))}</b></span>`
+      + `<span title="Average per item: cost → profit">Ø <b>${coins(Math.round(inv / qty))}</b> → <b class="pg">+${coins(Math.round(prof / qty))}</b></span>`;
   }
   // ---- tabs: All / 📅 Seasonal / 🔁 Steady flips; Seasonal has one subtab per festival (soonest
   // first). Only the Ideas view has tabs.
@@ -604,27 +604,27 @@
     const fests = FESTIVALS.map((f) => [f, festDays(f)]).sort((x, y) => x[1] - y[1]);
     const live = fests.find(([, d]) => d === 0);
     $('#tp-tabs').innerHTML = sell ? '' : [['all', 'All', counts.all, 'Every idea'],
-      ['season', `📅 Seasonal${live ? ` <span class="when">${live[0][1]} now</span>` : ''}`, counts.season, 'Buy ahead of a festival, sell into it'],
-      ['steady', '🔁 Steady flips', counts.steady, 'Buy/sell gap that has paid almost every week for six months'],
-      ['fav', '⭐ Favourites', counts.fav, 'Items you picked to flip regularly, shown whatever the steady-flip tests say']]
+      ['season', `📅<span class="tl"> Seasonal</span>${live ? ` <span class="when">${live[0][1]}</span>` : ''}`, counts.season, `Seasonal: buy ahead of a festival, sell into it${live ? ` (${live[0][0]} now)` : ''}`],
+      ['steady', '🔁<span class="tl"> Steady flips</span>', counts.steady, 'Steady flips: buy/sell gap that has paid almost every week for six months'],
+      ['fav', '⭐<span class="tl"> Favourites</span>', counts.fav, 'Favourites: items you picked to flip regularly, shown whatever the steady-flip tests say']]
       .map(([k, label, n, tip]) => `<button class="${tab === k ? 'on' : ''}" data-tptab="${k}" title="${esc(tip)}">${label}${num(n)}</button>`).join('');
     const showSub = sell || tab === 'season';
     $('#tp-subtabs').classList.toggle('hidden', !showSub);
     if (!showSub) return;
     const sb = (k, label, n, tip, cls) => `<button class="${sub === k ? 'on' : ''} ${cls || ''}" data-tpsub="${esc(k)}" title="${esc(tip)}">${label}${num(n)}</button>`;
-    $('#tp-subtabs').innerHTML = sb('all', 'All seasons', sell ? null : counts.season, 'Every seasonal idea')
-      + fests.map(([f, d]) => sb(f[0], `${f[1]} ${esc(f[0])} <span class="when">${festWhen(d)}</span>`, counts[f[0]] || 0,
-        `Prices usually peak ${festRange(f)}`, d === 0 ? 'live' : (sell || counts[f[0]] ? '' : 'empty'))).join('')
-      + sb('-', 'Other', counts['-'] || 0, 'Rises in the same weeks each year, outside a festival');
+    $('#tp-subtabs').innerHTML = sb('all', 'All', sell ? null : counts.season, 'Every seasonal idea')
+      + fests.map(([f, d]) => sb(f[0], `${f[1]}<span class="tl"> ${esc(f[0])}</span> <span class="when">${festWhen(d)}</span>`, counts[f[0]] || 0,
+        `${f[0]}: prices usually peak ${festRange(f)}`, d === 0 ? 'live' : (sell || counts[f[0]] ? '' : 'empty'))).join('')
+      + sb('-', '〰', counts['-'] || 0, 'Other: rises in the same weeks each year, outside a festival');
     const on = $('#tp-subtabs .on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   // A line under the tabs saying where this festival is in its cycle.
   function festHead(tab) {
     const f = FESTIVALS.find(([n]) => n === tab); if (!f) return '';
     const d = festDays(f);
-    return `<div class="festhead small">${f[1]} <b>${esc(f[0])}</b>: prices usually peak ${festRange(f)}`
-      + (d === 0 ? ' — <b>in season now</b>: mostly a time to sell; buys here are for a later rise.'
-        : ` — opens ${festWhen(d)}. ${d <= 42 ? 'Buy soon: prices often start climbing a few weeks before.' : 'Early: buy when the idea says, often during a dip.'}`)
+    return `<div class="festhead small">${f[1]} <b>${esc(f[0])}</b> <span title="Prices usually peak ${festRange(f)}">📈 ${festRange(f)}</span> `
+      + (d === 0 ? '<span class="chip ok" title="In season now: mostly a time to sell; buys here are for a later rise">now · 🏷</span>'
+        : `<span class="chip" title="Opens in ${festWhen(d)}">⏳ ${festWhen(d)}</span> ${d <= 42 ? '<span class="chip warn" title="Buy soon: prices often start climbing a few weeks before">🛒 soon</span>' : '<span class="chip" title="Early: buy when the idea says, often during a dip">🛒 later</span>'}`)
       + '</div>';
   }
   function rowHTML(o, H) { return o.kind === 'steady' ? steadyHTML(o) : seasonalHTML(o, H); }
@@ -634,20 +634,26 @@
           <span class="ob" data-ob="${o.id}"></span>
           <span class="roi" title="Profit per item after the 15% TP fees">+${Math.round(o.roi * 100)}%</span>${favBtn(o)}</div>
         <div class="act" data-id="${o.id}" data-price="${o.buyAt}" data-sell="${o.exp}" data-profit="${o.profit}"
-          data-when="${o.buyWin ? esc(weekRange(o.buyWin)) : 'now'}" data-sellwhen="${esc(weekRange(o.sellWin))}">🛒 Working out how many to buy…</div>
+          data-when="${o.buyWin ? esc(weekRange(o.buyWin)) : 'now'}" data-sellwhen="${esc(weekRange(o.sellWin))}">🛒 …</div>
         ${planLine(o)}
-        <div class="tpline"><span class="when-buy">Buy ${o.buyWin ? weekRange(o.buyWin) : 'now'}</span> ~${coins(o.buyAt)}
-          → <span class="when-sell">Sell ${weekRange(o.sellWin)}</span> ~${coins(o.exp)} · <b>${coins(o.profit)}</b> each</div>
-        ${o.buyWin ? `<div class="tpline muted">Both years dipped ~${Math.round((1 - o.dip) * 100)}%+ first · buying today instead: ${o.roiNow >= 0 ? '+' : ''}${Math.round(o.roiNow * 100)}%</div>` : ''}
-        <div class="tpline muted">Peaked ~${shortDate(o.p1)} last year (×${o.rs[0].toFixed(2)}), ~${shortDate(o.p2)} the year before (×${o.rs[1].toFixed(2)})
-          ${o.regular ? '<span class="tag reg">regular</span>' : '<span class="tag">irregular</span>'} · ~${Math.round(o.sold7 / 7).toLocaleString()} sold/day</div>
+        <div class="tpline" title="Buy ${o.buyWin ? esc(weekRange(o.buyWin)) : 'now'} at ~${esc(coinsTxt(o.buyAt))}, sell ${esc(weekRange(o.sellWin))} at ~${esc(coinsTxt(o.exp))}: ${esc(coinsTxt(o.profit))} profit each after fees"><span class="when-buy">🛒 ${o.buyWin ? weekRange(o.buyWin) : 'now'}</span> ~${coins(o.buyAt)}
+          → <span class="when-sell">🏷 ${weekRange(o.sellWin)}</span> ~${coins(o.exp)} · <b class="pg">+${coins(o.profit)}</b></div>
+        ${o.buyWin ? `<div class="tpline muted" title="Both years dipped ~${Math.round((1 - o.dip) * 100)}%+ first · buying today instead: ${o.roiNow >= 0 ? '+' : ''}${Math.round(o.roiNow * 100)}%">↘ ${Math.round((1 - o.dip) * 100)}% first · today ${o.roiNow >= 0 ? '+' : ''}${Math.round(o.roiNow * 100)}%</div>` : ''}
+        <div class="tpline muted" title="Peaked ~${shortDate(o.p1)} last year (×${o.rs[0].toFixed(2)}), ~${shortDate(o.p2)} the year before (×${o.rs[1].toFixed(2)}) · ${o.regular ? 'regular: within 3 weeks of the same date' : 'irregular peak dates'} · ~${Math.round(o.sold7 / 7).toLocaleString()} sold/day">📈 ${shortDate(o.p1)} ×${o.rs[0].toFixed(2)} · ${shortDate(o.p2)} ×${o.rs[1].toFixed(2)}
+          ${o.regular ? '<span class="chip ok">🎯</span>' : '<span class="chip">〰</span>'} · ${Math.round(o.sold7 / 7).toLocaleString()}/d</div>
         ${spark(o, H)}
         <div class="tpline fill" data-fill="${o.id}" data-profit="${o.profit}"></div>
         <div class="links"><button class="copy" data-copyname="${esc(o.name)}" title="Copy name for the TP search">⧉</button>
-          <a href="#" data-open="https://www.gw2bltc.com/en/item/${o.id}">gw2bltc chart</a>
-          <a href="#" data-open="${esc(wikiURL(o.name))}">wiki</a></div>
+          <a href="#" data-open="https://www.gw2bltc.com/en/item/${o.id}" title="gw2bltc chart">📈</a>
+          <a href="#" data-open="${esc(wikiURL(o.name))}" title="Wiki">📖</a></div>
       </div>`;
   }
+  // The money row of a card: total in → total profit, and the same per item. Big sums round to whole gold.
+  const bigCoins = (c) => coins(Math.abs(c) >= 1e5 ? Math.round(c / 1e4) * 1e4 : c);
+  const signed = (c) => (c < 0 ? '−' + coins(-c) : '+' + coins(c));
+  const moneyHTML = (inv, prof, tip, each, eachProf, eachTip, per) => `<div class="stats">
+      <div class="stat" title="${esc(tip)}"><span>💰</span><b>${inv == null ? '…' : bigCoins(inv)}</b><span class="ar">→</span><b class="${prof != null && prof < 0 ? 'neg' : 'pg'}">${prof == null ? '…' : (prof < 0 ? '−' + bigCoins(-prof) : '+' + bigCoins(prof))}${per || ''}</b></div>
+      <div class="stat" title="${esc(eachTip)}"><span>Ø</span><b>${coins(each)}</b><span class="ar">→</span><b class="${eachProf < 0 ? 'neg' : 'pg'}">${signed(eachProf)}</b></div></div>`;
   // Seasonal card: buy side and sell side next to each other, sized so you can sell what you buy.
   function bigCardHTML(o, focus) {
     return `<div class="tcard big ${focus && focus.id === o.id ? 'sel' : ''}" data-focus="${o.id}" data-fill="${o.id}" title="Click for the chart and details">
@@ -660,31 +666,29 @@
     const qty = p ? p.qty : z ? z.qty : null;
     const n = (x) => (x == null ? '…' : Math.round(x).toLocaleString());
     const perDay = (x) => (x >= 10 ? Math.round(x).toLocaleString() : x.toFixed(1));
-    const buy = `<div class="side buy"><div class="sh when-buy">🛒 Buy ${o.buyWin ? weekRange(o.buyWin) : 'now'}</div>
-      <div class="big">${qty == null ? '…' : qty < 1 ? '—' : n(qty)}</div>
-      <div>max ${coins(o.buyAt)} each</div>
-      ${z ? `<div class="muted" title="Buy orders you can expect to fill per day, over the buy window">${perDay(z.buyDay)}/day · ${z.buyDays}d</div>` : ''}</div>`;
-    const sell = `<div class="side sell"><div class="sh when-sell">🏷️ Sell ${weekRange(o.sureWin || o.sellWin)}</div>
-      <div class="big">~${coins(o.exp)}</div>
-      <div title="Safe price: held 4+ weeks in both past seasons. Usual peak ${esc(weekRange(o.sellWin))}.">safe ${coins(o.sure)}</div>
-      ${z ? `<div class="muted" title="You can sell ~${perDay(z.sellDay)} a day; the window lasts ~${z.sellDays} days${qty ? `; yours clear in ~${Math.max(1, Math.round(qty / Math.max(z.sellDay, 1e-9)))} days` : ''}">${perDay(z.sellDay)}/day · ${z.sellDays}d${qty ? ` · clears ${Math.max(1, Math.round(qty / Math.max(z.sellDay, 1e-9)))}d` : ''}</div>` : ''}</div>`;
+    const buy = `<div class="side buy"><div class="sh when-buy" title="Buy ${o.buyWin ? esc(weekRange(o.buyWin)) : 'now'}">🛒 ${o.buyWin ? weekRange(o.buyWin) : 'now'}</div>
+      <div class="big" title="How many to buy">${qty == null ? '…' : qty < 1 ? '—' : n(qty)}</div>
+      <div title="Max buy price each">≤ ${coins(o.buyAt)}</div>
+      ${z ? `<div class="muted" title="Buy orders you can expect to fill per day, over a ${z.buyDays}-day buy window">${perDay(z.buyDay)}/d · ${z.buyDays}d</div>` : ''}</div>`;
+    const clears = qty ? Math.max(1, Math.round(qty / Math.max(z ? z.sellDay : 1, 1e-9))) : 0;
+    const sell = `<div class="side sell"><div class="sh when-sell" title="Sell ${esc(weekRange(o.sureWin || o.sellWin))}">🏷 ${weekRange(o.sureWin || o.sellWin)}</div>
+      <div class="big" title="Expected sell price">~${coins(o.exp)}</div>
+      <div title="Safe price: held 4+ weeks in both past seasons. Usual peak ${esc(weekRange(o.sellWin))}.">🛡 ${coins(o.sure)}</div>
+      ${z ? `<div class="muted" title="You can sell ~${perDay(z.sellDay)} a day; the window lasts ~${z.sellDays} days${qty ? `; yours clear in ~${clears} days` : ''}">${perDay(z.sellDay)}/d · ${z.sellDays}d${qty ? ` · ✓${clears}d` : ''}</div>` : ''}</div>`;
     let bal = '';
     if (z) {
       const top = Math.max(z.canBuy, z.canSell, 1), pc = (x) => Math.min(100, (x / top) * 100).toFixed(1);
       bal = `<div class="bal" title="Bar = what the sell window can absorb at today's sell rate. Green line = what you can buy. The marker is the ${Math.round(sellBuf() * 100)}% safety stop.">
         <div class="bar"><i class="cansell" style="width:${pc(z.canSell)}%"></i><i class="buf" style="left:${pc(z.safeSell)}%"></i><i class="canbuy" style="width:${pc(z.canBuy)}%"></i><i class="qty" style="left:${pc(qty || 0)}%"></i></div>
-        <div class="small muted">${qty < 1 ? '🛑 Too slow to sell'
-          : z.limit === 'sell' ? `<span title="~${n(z.canSell)} should sell in the window at today's rate; you plan on ${Math.round(sellBuf() * 100)}% of that. You could buy ${n(z.canBuy)}.">⚖️ Stop <b>${n(qty)}</b> · sells ~${n(z.canSell)}</span>`
-          : `<span title="You can only buy ~${n(z.canBuy)} in the buy window; the season could take ~${n(z.safeSell)}.">⚖️ Buy-limited · sells ~${n(z.canSell)}</span>`}${p && p.partial ? ' · part-funded' : ''}</div></div>`;
-    } else bal = `<div class="small muted">${fd === null && FILL[o.id] && FILL[o.id].none ? 'Not enough recent trades to size this; buy a small batch.' : 'Sizing from recent buy and sell rates…'}</div>`;
+        <div class="small muted">${qty < 1 ? '<span title="Too slow to sell">🛑 🐢</span>'
+          : z.limit === 'sell' ? `<span title="Sell-limited: ~${n(z.canSell)} should sell in the window at today's rate; you plan on ${Math.round(sellBuf() * 100)}% of that and stop at ${n(qty)}. You could buy ${n(z.canBuy)}.">⚖️ 🛑 <b>${n(qty)}</b> · 📤 ${n(z.canSell)}</span>`
+          : `<span title="Buy-limited: you can only buy ~${n(z.canBuy)} in the buy window; the season could take ~${n(z.safeSell)}.">⚖️ 🛒 <b>${n(z.canBuy)}</b> · 📤 ${n(z.canSell)}</span>`}${p && p.partial ? ' <span class="chip warn" title="Budget-limited">💰½</span>' : ''}</div></div>`;
+    } else bal = `<div class="small muted">${fd === null && FILL[o.id] && FILL[o.id].none ? '<span title="Not enough recent trades to size this: buy a small batch">🛒 ?</span>' : '<span title="Sizing from recent buy and sell rates">⏳</span>'}</div>`;
     // the headline: what goes in, what comes out, and the same per item
     const has = qty > 0 && z;
-    const stat = (label, val, tip, cls) => `<div class="stat ${cls || ''}" title="${esc(tip)}"><span>${label}</span><b>${val}</b></div>`;
-    const money = `<div class="stats">
-      ${stat('Invested', has ? coins(sv(qty * o.buyAt)) : '…', `${has ? n(qty) : 'N'} items at up to ${coinsTxt(o.buyAt)} each`)}
-      ${stat('Profit', has ? '+' + coins(sv(qty * o.profit)) : '…', has ? `After the 15% fees, selling at ~${coinsTxt(o.exp)}. If it only reaches the safe price (${coinsTxt(o.sure)}): +${coinsTxt(sv(qty * (TAX * o.sure - o.buyAt)))}` : '', 'pg')}
-      ${stat('Avg / item', coins(o.buyAt), 'Average cost per item (the most you pay each)')}
-      ${stat('Profit / item', '+' + coins(o.profit), `After fees · +${Math.round(o.roi * 100)}%`, 'pg')}</div>`;
+    const money = moneyHTML(has ? sv(qty * o.buyAt) : null, has ? sv(qty * o.profit) : null,
+      `Invested → profit: ${has ? n(qty) : 'N'} items at up to ${coinsTxt(o.buyAt)} each, after the 15% fees selling at ~${coinsTxt(o.exp)}${has ? `. If it only reaches the safe price (${coinsTxt(o.sure)}): +${coinsTxt(sv(qty * (TAX * o.sure - o.buyAt)))}` : ''}`,
+      o.buyAt, o.profit, `Per item: the most you pay → profit after fees (+${Math.round(o.roi * 100)}%)`);
     return `${money}${mineHTML(o, qty)}<div class="sides">${buy}<div class="arrow">→</div>${sell}</div>${bal}`;
   }
   // "You" strip on a seasonal card: what you hold, list and have on order against the stop point,
@@ -706,13 +710,14 @@
     const n = (x) => x.toLocaleString(), acts = [];
     const over = qty > 0 && total > qty;
     // over the stop point shows as the red bar; what to do about it is the To do link below
-    if (qty > 0 && !over) acts.push(total >= qty ? '<span class="pill ok">✓ At stop · buy no more</span>' : `<span class="pill hold">${n(qty - total)} more to stop</span>`);
+    if (qty > 0 && !over) acts.push(total >= qty ? '<span class="pill ok" title="At the stop point: buy no more">✓ 🛑</span>' : `<span class="pill hold" title="${n(qty - total)} more until the stop point">+${n(qty - total)}</span>`);
     // what to do about the bids and listings lives in To do; the card only links there
     acts.push(`<span class="mgo" data-mgo="${o.id}"></span>`);
     const pc = qty > 0 ? Math.min(100, (total / qty) * 100) : 100;
     const parts = [have && `${n(have)} held${MY.heldExact ? '' : '*'}`, listed && `${n(listed)} listed`, onOrder && `${n(onOrder)} on order`].filter(Boolean).join(' · ');
+    const partsSym = [have && `📦${n(have)}${MY.heldExact ? '' : '≈'}`, listed && `🏷${n(listed)}`, onOrder && `🛒${n(onOrder)}`].filter(Boolean).join(' ');
     return `<div class="mine" title="${MY.heldExact ? '' : '* estimated from your last 90 days of trades'}">
-      <div class="mh"><span>You <b>${n(total)}</b>${qty > 0 ? ` / ${n(qty)} stop` : ''} <span class="muted">${parts}</span></span></div>
+      <div class="mh"><span title="You: ${esc(parts.replace(/\*/, ''))}${qty > 0 ? ` · stop point ${n(qty)}` : ''}">👤 <b>${n(total)}</b>${qty > 0 ? `/${n(qty)} 🛑` : ''} <span class="muted">${partsSym}</span></span></div>
       ${qty > 0 ? `<div class="mbar ${over ? 'over' : ''}"><i style="width:${pc.toFixed(1)}%"></i></div>` : ''}
       <div class="macts">${acts.join(' ')}</div></div>`;
   }
@@ -732,44 +737,42 @@
     const cap = fd ? capacity(o) : null, p = o.plan && o.plan.steady ? o.plan : cap;
     const n = fd ? niceCount(fd.est) : null, per = fd ? Math.min(niceCount(fd.sEst), n) : null;
     const r = fd ? dayRates(fd) : null;
-    const stat = (label, val, tip, cls) => `<div class="stat ${cls || ''}" title="${esc(tip)}"><span>${label}</span><b>${val}</b></div>`;
-    const money = `<div class="stats">
-      ${stat('Invested', p ? coins(sv(p.capital)) : '…', 'Stock tied up at once: about two days of flipping at your checking rate')}
-      ${stat('Profit / week', p ? '+' + coins(sv(p.profit)) : '…', p ? `Flipping ~${rate(p.perDay)} a day for a week, after the 15% fees` : '', 'pg')}
-      ${stat('Avg / item', coins(o.buy), 'Your buy order price (the most you pay each)')}
-      ${stat('Profit / item', o.profit >= 0 ? '+' + coins(o.profit) : '−' + coins(-o.profit), `After fees · ${o.roi >= 0 ? '+' : '−'}${Math.abs(Math.round(o.roi * 100))}%`, o.profit >= 0 ? 'pg' : '')}</div>`;
+    const money = moneyHTML(p ? sv(p.capital) : null, p ? sv(p.profit) : null,
+      `Stock tied up at once (about two days of flipping at your checking rate) → profit per week${p ? `, flipping ~${rate(p.perDay)} a day, after the 15% fees` : ''}`,
+      o.buy, o.profit, `Per item: your buy order price → profit after fees (${o.roi >= 0 ? '+' : '−'}${Math.abs(Math.round(o.roi * 100))}%)`, '<small>/wk</small>');
     // Where your own order sits decides the price: never outbid or undercut yourself.
     //  lead (green): you're the top bid / cheapest listing, so add more at your own price
     //  beat (amber): someone is ahead, so beat them by 1c
     //  stop (red):   beating the top bid would pass the max buy price
     const m = MY && MY.by[o.id];
-    let bCls = '', bLine = `max ${coins(o.buy)} each`;
+    const go = (txt, tip) => `<button class="pos golink link" data-tpgo="${o.id}" title="${esc(tip)} · open this item's row">${txt} ›</button>`;
+    let bCls = '', bLine = `<span title="Max buy price each">≤ ${coins(o.buy)}</span>`;
     if (m && m.buyQty) {
-      if (m.bidOk) { bCls = 'lead'; bLine = `<button class="pos golink link" data-tpgo="${o.id}" title="Open this item's row">✓ Top bid is yours ›</button><br>add at ${coins(m.myBid)}`; }
-      else if (m.topBid + 1 <= o.buy) { bCls = 'beat'; bLine = `<button class="pos golink link" data-tpgo="${o.id}" title="Open this item's row">↑ Outbid ›</button><br>bid ${coins(m.topBid + 1)}`; }
-      else { bCls = 'stop'; bLine = `<button class="pos golink link" data-tpgo="${o.id}" title="Open this item's row">✋ Over max ›</button><br>top bid ${coins(m.topBid)}`; }
+      if (m.bidOk) { bCls = 'lead'; bLine = `${go('✓', 'The top bid is yours: add more at your price')} ${coins(m.myBid)}`; }
+      else if (m.topBid + 1 <= o.buy) { bCls = 'beat'; bLine = `${go('↑', 'Outbid: bid 1c over the top bid')} ${coins(m.topBid + 1)}`; }
+      else { bCls = 'stop'; bLine = `${go('✋', `Beating the top bid (${coinsTxt(m.topBid)}) would pass the max buy price`)} ${coins(m.topBid)}`; }
     }
-    let sCls = '', sPrice = o.sell, sLine = per == null ? 'up to … at once' : `up to ${per.toLocaleString()} at once`;
+    let sCls = '', sPrice = o.sell, sLine = `<span title="${per == null ? '' : `About ${per.toLocaleString()} sell per listing before someone undercuts you`}">× ${per == null ? '…' : per.toLocaleString()}</span>`;
     if (m && m.sellQty) {
-      if (m.askOk) { sCls = 'lead'; sPrice = m.myAsk; sLine = `<button class="pos golink link" data-tpgo="${o.id}" title="Open this item's row">✓ Cheapest is yours ›</button><br>list more here`; }
-      else { sCls = 'beat'; sPrice = Math.max(1, m.lowAsk - 1); sLine = `<button class="pos golink link" data-tpgo="${o.id}" title="Open this item's row">↓ Undercut ›</button><br>${coins(m.lowAsk)} − 1c`; }
+      if (m.askOk) { sCls = 'lead'; sPrice = m.myAsk; sLine = go('✓ 🏷', 'The cheapest listing is yours: list more here'); }
+      else { sCls = 'beat'; sPrice = Math.max(1, m.lowAsk - 1); sLine = go('↓', `Undercut: ${coinsTxt(m.lowAsk)} − 1c`); }
     }
-    const buy = `<div class="side buy ${bCls}"><div class="sh when-buy">🛒 Buy order · any time</div>
-      <div class="big">${n == null ? '…' : n.toLocaleString()}</div>
+    const buy = `<div class="side buy ${bCls}"><div class="sh when-buy" title="Buy order, any time">🛒 bid</div>
+      <div class="big" title="Order size: how many fill before you're outbid">${n == null ? '…' : n.toLocaleString()}</div>
       <div>${bLine}</div>
-      ${fd ? `<div class="muted" title="Bought from buy orders per day at your checking rate; a top bid usually lasts ${esc(lifeTxt(fd.topH))} before it's outbid">${rate(r.buyDay)}/day · top ${esc(lifeTxt(fd.topH).replace('~', ''))}</div>` : ''}</div>`;
+      ${fd ? `<div class="muted" title="Bought from buy orders per day at your checking rate; a top bid usually lasts ${esc(lifeTxt(fd.topH))} before it's outbid">${rate(r.buyDay)}/d · ⏱ ${lifeShort(fd.topH)}</div>` : ''}</div>`;
     const days = fd ? Math.max(1, Math.round(n / Math.max(r.sellDay, 1e-9))) : null;
-    const sell = `<div class="side sell ${sCls}"><div class="sh when-sell">🏷️ List as it fills</div>
-      <div class="big">${sCls ? '' : '~'}${coins(sPrice)}</div>
-      <div title="${per == null ? '' : `About ${per.toLocaleString()} sell before someone undercuts you`}">${sLine}</div>
-      ${fd ? `<div class="muted" title="Sold from listings per day at your checking rate; one order sells in about ${days} day${days > 1 ? 's' : ''}">${rate(r.sellDay)}/day · order sells ~${days}d</div>` : ''}</div>`;
+    const sell = `<div class="side sell ${sCls}"><div class="sh when-sell" title="List as it fills">🏷 list</div>
+      <div class="big" title="Price to list at">${sCls ? '' : '~'}${coins(sPrice)}</div>
+      <div>${sLine}</div>
+      ${fd ? `<div class="muted" title="Sold from listings per day at your checking rate; one order sells in about ${days} day${days > 1 ? 's' : ''}">${rate(r.sellDay)}/d · ✓${days}d</div>` : ''}</div>`;
     let bal;
     if (fd && cap) {
       const top = Math.max(r.buyDay, r.sellDay, 1), pc = (x) => Math.min(100, (x / top) * 100).toFixed(1);
       bal = `<div class="bal" title="Bar = what sells per day. Green line = what you can buy per day. You flip the smaller of the two.">
         <div class="bar"><i class="cansell" style="width:${pc(r.sellDay)}%"></i><i class="canbuy" style="width:${pc(r.buyDay)}%"></i><i class="qty" style="left:${pc(cap.perDay)}%"></i></div>
-        <div class="small muted">⚖️ Flip ~<b>${rate(cap.perDay)}</b>/day · ${r.sellDay < r.buyDay ? 'sell-limited' : 'buy-limited'} · paid in ${o.good} of ${o.n} weeks${p && p.partial ? ' · part-funded' : ''}</div></div>`;
-    } else bal = `<div class="small muted">${o.profit <= 0 ? 'No profit after fees at today\'s prices: wait for the gap to open.' : fd === null && FILL[o.id] && FILL[o.id].none ? 'Not enough recent trades to size this; try a small order.' : 'Sizing from recent buy and sell rates…'}</div>`;
+        <div class="small muted" title="Flip ~${rate(cap.perDay)} a day · ${r.sellDay < r.buyDay ? 'sell-limited' : 'buy-limited'} · the gap paid in ${o.good} of ${o.n} weeks">⚖️ <b>${rate(cap.perDay)}</b>/d · ${r.sellDay < r.buyDay ? '🏷' : '🛒'}-limited · 📅 ${o.good}/${o.n}${p && p.partial ? ' <span class="chip warn" title="Budget-limited">💰½</span>' : ''}</div></div>`;
+    } else bal = `<div class="small muted">${o.profit <= 0 ? '<span title="No profit after fees at today\'s prices: wait for the gap to open">✗ ⏳</span>' : fd === null && FILL[o.id] && FILL[o.id].none ? '<span title="Not enough recent trades to size this: try a small order">🛒 ?</span>' : '<span title="Sizing from recent buy and sell rates">⏳</span>'}</div>`;
     return `${money}<div class="sides">${buy}<div class="arrow">→</div>${sell}</div>${bal}`;
   }
   function steadyHTML(o) {
@@ -778,15 +781,15 @@
         <span class="ob" data-ob="${o.id}"></span>
         <span class="roi ${roiCls(o)}" title="Profit per item after the 15% TP fees">${o.roi >= 0 ? '+' : '−'}${(Math.abs(o.roi) * 100).toFixed(o.roi < 0.1 ? 1 : 0)}%</span>${favBtn(o)}</div>
       ${favNote(o)}
-      <div class="act" data-price="${o.buy}" data-sell="${o.sell}" data-profit="${o.profit}" data-when="" data-sellwhen="">🛒 Working out how many to buy…</div>
+      <div class="act" data-price="${o.buy}" data-sell="${o.sell}" data-profit="${o.profit}" data-when="" data-sellwhen="">🛒 …</div>
       ${planLine(o)}
-      <div class="tpline"><span class="when-buy">Buy order</span> ~${coins(o.buy)} → <span class="when-sell">list</span> ~${coins(o.sell)} · <b>${coins(o.profit)}</b> each</div>
-      <div class="tpline muted">${o.weak && o.weak.length ? 'Favourite' : 'Steady flip'}: the gap paid after fees in ${o.good} of the last ${o.n} weeks · ~${Math.round(o.sold7 / 7).toLocaleString()}/day bought from listings · ~${Math.round(o.bsold7 / 7).toLocaleString()}/day sold to buy orders</div>
+      <div class="tpline" title="Buy order at ~${esc(coinsTxt(o.buy))}, list at ~${esc(coinsTxt(o.sell))}: ${esc(coinsTxt(o.profit))} each after fees"><span class="when-buy">🛒</span> ~${coins(o.buy)} → <span class="when-sell">🏷</span> ~${coins(o.sell)} · <b class="${o.profit < 0 ? 'neg' : 'pg'}">${signed(o.profit)}</b></div>
+      <div class="tpline muted" title="The gap paid after fees in ${o.good} of the last ${o.n} weeks · ~${Math.round(o.sold7 / 7).toLocaleString()}/day bought from listings · ~${Math.round(o.bsold7 / 7).toLocaleString()}/day sold to buy orders">📅 ${o.good}/${o.n} · 🏷 ${Math.round(o.sold7 / 7).toLocaleString()}/d · 🛒 ${Math.round(o.bsold7 / 7).toLocaleString()}/d</div>
       ${flipChart(o)}
       <div class="tpline fill" data-fill="${o.id}" data-profit="${o.profit}"></div>
       <div class="links"><button class="copy" data-copyname="${esc(o.name)}" title="Copy name for the TP search">⧉</button>
-        <a href="#" data-open="https://www.gw2bltc.com/en/item/${o.id}">gw2bltc chart</a>
-        <a href="#" data-open="${esc(wikiURL(o.name))}">wiki</a></div>
+        <a href="#" data-open="https://www.gw2bltc.com/en/item/${o.id}" title="gw2bltc chart">📈</a>
+        <a href="#" data-open="${esc(wikiURL(o.name))}" title="Wiki">📖</a></div>
     </div>`;
   }
 
@@ -836,7 +839,7 @@
   // the price to list at is the "safe" price: one the season held for 3+ weeks in both past years.
   // The window runs from that up to the usual peak.
   function seasonAdvice(id) {
-    if (!MY) return null;
+    if (!MY || !D) return null;            // your orders can arrive before the price history on a first start
     const o = ideaSeason[id] || ownedSeason()[id]; if (!o) return null;
     const mine = MY.by[id] || {}, have = MY.held[id] || 0;
     if (!have && !mine.sellQty) return null;
@@ -866,11 +869,11 @@
     const box = $('#tp-orders');
     if (!S.apiKey) { paintOrders(); return; }
     if (myBusy) return; myBusy = true;
-    if (!MY) box.innerHTML = '<p class="muted small">Checking your Trading Post…</p>';
+    if (!MY) box.innerHTML = '<p class="muted small" title="Checking your Trading Post">⏳</p>';
     try {
       const tok = await getJSON(`${API}/tokeninfo?access_token=${encodeURIComponent(S.apiKey)}`);
       if (!(tok.permissions || []).includes('tradingpost')) {
-        box.innerHTML = '<span class="muted">Your API key lacks the <b>tradingpost</b> permission, so your own orders can\'t be checked. Make a key with account, progression and tradingpost and paste it in the Mastery tab (Change key).</span>';
+        box.innerHTML = '<p class="empty" title="Your API key lacks the tradingpost permission, so your own orders can\'t be checked. Make a key with account, progression and tradingpost and paste it in the Mastery tab (🔑).">🔑 ✗ <span class="chip bad">tradingpost</span> → 🧭 🔑</p>';
         MY = null; return;
       }
       const [buys, sells] = await Promise.all([paged('/commerce/transactions/current/buys', S.apiKey), paged('/commerce/transactions/current/sells', S.apiKey)]);
@@ -897,7 +900,7 @@
       const held = await loadHoldings(tok.permissions || [], by);
       MY = { ts: Date.now(), by, ...held };
     } catch (e) {
-      box.innerHTML = '<span class="muted">Could not check your orders: ' + esc(e.message) + '</span>'; MY = null; return;
+      box.innerHTML = '<span class="muted" title="Could not check your orders">⚠ ' + esc(e.message) + '</span>'; MY = null; return;
     } finally { myBusy = false; }
     paintOrders();
   }
@@ -916,30 +919,32 @@
   // the row's expandable panel.
   const ICON = { stop: '🛑', rebid: '👉', leave: '🛑', outbid: '✗', list: '🏷️', relist: '🏷️' };
   const nn = (x) => Math.round(x).toLocaleString();
-  const when = (a) => (a.sellNow ? 'sells now' : 'sells ~' + esc(a.sureWhen.replace(/^~/, '')));
+  const when = (a) => (a.sellNow ? '🏷 now' : '📅 ~' + esc(a.sureWhen.replace(/^~/, '')));
   function itemState(id) {
     const m = MY.by[id] || {}, a = seasonAdvice(id), sa = isSeasonal(a) ? a : null, o = ideaSeason[id];
     const name = m.name || (sa && sa.o.name) || (o && o.name) || (D && D.items[id] && D.items[id][0]) || '#' + id;
     const acts = [], stat = [];
     if (m.buyQty) {
       const stop = overStop(id), adv = advice(m);
-      if (stop) acts.push({ k: 'stop', t: 'Cancel bids', sub: `${nn(stop.total - stop.qty)} over the stop point`, coin: (stop.total - stop.qty) * m.myBid });
-      else if (m.bidOk) stat.push(['ok', 'Bid on top']);
-      else if (adv === 'rebid') acts.push({ k: 'rebid', t: `Re-bid at ${coins(m.topBid + 1)}`, sub: `${nn(m.buyQty)} left to buy`, coin: m.buyQty * m.topBid });
-      else if (adv === 'leave') acts.push({ k: 'leave', t: 'Leave or cancel bid', sub: `highest bid ${coins(m.topBid)} is over the max`, coin: m.buyQty * m.myBid });
-      else acts.push({ k: 'outbid', t: 'Outbid', sub: `highest bid ${coins(m.topBid)} · yours ${coins(m.myBid)}`, coin: m.buyQty * m.myBid });
+      if (stop) acts.push({ k: 'stop', t: `Cancel ${nn(stop.total - stop.qty)}`, sub: '&gt; 🛑', tip: `Cancel bids: ${nn(stop.total - stop.qty)} over the stop point`, coin: (stop.total - stop.qty) * m.myBid });
+      else if (m.bidOk) stat.push(['ok', '🛒 top', 'Your bid is on top']);
+      else if (adv === 'rebid') acts.push({ k: 'rebid', t: `Re-bid ${coins(m.topBid + 1)}`, sub: `${nn(m.buyQty)} left`, tip: `Re-bid at ${coinsTxt(m.topBid + 1)}: ${nn(m.buyQty)} left to buy`, coin: m.buyQty * m.topBid });
+      else if (adv === 'leave') acts.push({ k: 'leave', t: 'Cancel?', sub: `top ${coins(m.topBid)} &gt; ✋`, tip: `Leave or cancel the bid: the highest bid ${coinsTxt(m.topBid)} is over the max buy price`, coin: m.buyQty * m.myBid });
+      else acts.push({ k: 'outbid', t: 'Outbid', sub: `top ${coins(m.topBid)} · you ${coins(m.myBid)}`, tip: `Outbid: highest bid ${coinsTxt(m.topBid)}, yours ${coinsTxt(m.myBid)}`, coin: m.buyQty * m.myBid });
     }
     if (m.sellQty && !(sa && !sa.sellNow)) {                  // ordinary listings: just stay cheapest
-      if (m.askOk) stat.push(['ok', 'Cheapest listing']);
+      if (m.askOk) stat.push(['ok', '🏷 cheapest', 'Your listing is the cheapest']);
       else {
         const drop = 1 - m.lowAsk / m.myAsk;               // a big gap often means one cheap seller: worth a look first
-        acts.push({ k: 'relist', t: `Relist at ${coins(Math.max(1, m.lowAsk - 1))}`, sub: `${nn(m.sellQty)} listed at ${coins(m.myAsk)}${drop > 0.15 ? ` · <b class="warn">${Math.round(drop * 100)}% below yours</b>, check the listings first` : ''}`, coin: m.sellQty * m.lowAsk });
+        acts.push({ k: 'relist', t: `Relist ${coins(Math.max(1, m.lowAsk - 1))}`, sub: `${nn(m.sellQty)} @ ${coins(m.myAsk)}${drop > 0.15 ? ` <b class="warn">⚠ −${Math.round(drop * 100)}%</b>` : ''}`,
+          tip: `Relist at ${coinsTxt(Math.max(1, m.lowAsk - 1))}: ${nn(m.sellQty)} listed at ${coinsTxt(m.myAsk)}${drop > 0.15 ? `. The cheapest is ${Math.round(drop * 100)}% below yours: check the listings first` : ''}`, coin: m.sellQty * m.lowAsk });
       }
     }
     if (sa) {                                                 // seasonal: list at the safe price, or wait
       const bad = sa.lowQty + sa.highQty;
-      if (sa.need) acts.push({ k: 'list', t: `List ${nn(sa.need)} at ${coins(sa.listAt)}`, sub: bad ? `incl. ${nn(bad)} to cancel (${sa.lowQty ? 'too low' : 'above the peak'})` : when(sa), coin: sa.need * sa.listAt });
-      else if (sa.okQty && !sa.sellNow) stat.push(['hold', '⏳ Waiting · ' + when(sa)]);
+      if (sa.need) acts.push({ k: 'list', t: `List ${nn(sa.need)} @ ${coins(sa.listAt)}`, sub: bad ? `✗ ${nn(bad)} ${sa.lowQty ? '↓' : '↑'}` : when(sa),
+        tip: `List ${nn(sa.need)} at ${coinsTxt(sa.listAt)}${bad ? `, including ${nn(bad)} to cancel (${sa.lowQty ? 'too low' : 'above the peak'})` : ''}`, coin: sa.need * sa.listAt });
+      else if (sa.okQty && !sa.sellNow) stat.push(['hold', '⏳ ' + when(sa), 'Waiting for the season']);
     }
     return { id, name, m, sa, o, acts, stat, coin: acts.reduce((t, x) => t + x.coin, 0) };
   }
@@ -954,8 +959,8 @@
   function itemRowHTML(it) {
     const fest = (it.sa && it.sa.o.fest) || (it.o && it.o.fest);
     const doing = it.acts.length
-      ? it.acts.map((x) => `<span class="a ${x.k}">${ICON[x.k]} <b>${x.t}</b> <span class="muted">${x.sub}</span></span>`).join('')
-      : it.stat.map(([c, t]) => `<span class="pill ${c}">${c === 'ok' ? '✓ ' : ''}${esc(t)}</span>`).join(' ');
+      ? it.acts.map((x) => `<span class="a ${x.k}" title="${esc(x.tip || '')}">${ICON[x.k]} <b>${x.t}</b> <span class="muted">${x.sub}</span></span>`).join('')
+      : it.stat.map(([c, t, tip]) => `<span class="pill ${c}" title="${esc(tip || '')}">${c === 'ok' ? '✓ ' : ''}${t}</span>`).join(' ');
     return `<details class="irow ${it.acts.length ? '' : 'done'}" data-okey="i:${it.id}" data-irow="${it.id}" ${openCards.has('i:' + it.id) ? 'open' : ''}>
       <summary><span class="nm">${fest ? `<span title="${esc(fest.n)}">${fest.e}</span> ` : ''}${esc(it.name)}</span><span class="do">${doing}</span></summary>
       ${detailHTML(it)}</details>`;
@@ -964,31 +969,34 @@
   function detailHTML(it) {
     const { id, m, sa } = it, rows = [];
     const kv = (k, v) => v && rows.push(`<dt>${k}</dt><dd>${v}</dd>`);
+    // label (symbol + short word), value, tooltip
+    const kt = (k, v, tip) => v && rows.push(`<dt title="${esc(tip)}">${k}</dt><dd title="${esc(tip)}">${v}</dd>`);
     if (m.buyQty) {
-      kv('Your bid', `${coins(m.myBid)} · ${nn(m.buyQty)} left to buy`);
-      kv('Highest bid', coins(m.topBid));
-      if (ideaLimit[id]) kv('Max buy price', `${coins(ideaLimit[id])} <span class="muted">the idea's profit assumes you pay this or less</span>`);
+      kt('🛒 you', `${coins(m.myBid)} · ${nn(m.buyQty)} left`, 'Your bid · how many are left to buy');
+      kt('🛒 top', coins(m.topBid), 'Highest bid');
+      if (ideaLimit[id]) kt('✋ max', coins(ideaLimit[id]), "Max buy price: the idea's profit assumes you pay this or less");
     }
     const st = stopOf(id);
-    if (st && st.qty > 0) kv('Stop point', `${nn(st.total)} of ${nn(st.qty)} <span class="muted">held + listed + on order, vs what the sell window should take</span>`);
+    if (st && st.qty > 0) kt('🛑 stop', `${nn(st.total)} / ${nn(st.qty)}`, 'Held + listed + on order, vs what the sell window should take');
     if (sa) {
-      const tag = { low: '<span class="tag bad">too low</span>', high: '<span class="tag bad">above peak</span>', ok: '<span class="tag ok">in window</span>' };
-      kv('Owned', sa.have ? countTxt(sa.have) : '<span class="muted">none outside the TP</span>');
-      kv('Listed', sa.groups.map((g) => `${nn(g.q)} at ${coins(g.p)}${sa.sellNow ? '' : ' ' + tag[g.tag]}`).join(' · '));
-      kv('Price window', `<b>${coins(sa.lo)}</b> safe – ${coins(sa.hi)} peak <span class="info" title="Safe price: what it sold at for 4+ weeks in both of the last two seasons, so a listing there should sell. The window runs up to the usual peak; listings within 10% of it count as fine.">ⓘ</span>`);
-      kv('Sells', sa.sellNow ? 'now: the cheapest listing already pays the safe price' : `~${esc(sa.sureWhen.replace(/^~/, ''))} at the safe price${sa.peakWhen !== sa.sureWhen ? ` · peak ${esc(sa.peakWhen)}` : ''}`);
-      kv('Cheapest now', coins(sa.lowAsk));
+      const tag = { low: '<span class="tag bad" title="Too low">↓</span>', high: '<span class="tag bad" title="Above the peak">↑</span>', ok: '<span class="tag ok" title="In the price window">✓</span>' };
+      kt('📦 held', sa.have ? `${nn(sa.have)}${MY.heldExact ? '' : '≈'}` : '0', sa.have ? `Owned: ${countTxt(sa.have)}` : 'None outside the TP');
+      kv('🏷 listed', sa.groups.map((g) => `${nn(g.q)} @ ${coins(g.p)}${sa.sellNow ? '' : ' ' + tag[g.tag]}`).join(' · '));
+      kt('🪟 window', `🛡 <b>${coins(sa.lo)}</b> – 📈 ${coins(sa.hi)}`, 'Price window. Safe price (🛡): what it sold at for 4+ weeks in both of the last two seasons, so a listing there should sell. The window runs up to the usual peak (📈); listings within 10% of it count as fine.');
+      kt('📅 sells', sa.sellNow ? 'now' : `~${esc(sa.sureWhen.replace(/^~/, ''))}${sa.peakWhen !== sa.sureWhen ? ` · 📈 ${esc(sa.peakWhen)}` : ''}`, sa.sellNow ? 'Now: the cheapest listing already pays the safe price' : 'When it sells at the safe price · usual peak');
+      kt('🏷 low', coins(sa.lowAsk), 'Cheapest listing now');
       if (sa.have) {
-        const gain = Math.round(TAX * (sa.listAt - Math.max(1, sa.lowAsk - 1)) * sa.have);
-        kv('You get', `≈ ${coins(Math.round(TAX * sa.listAt * sa.have))} after fees${gain > 0 ? ` · <span class="pg">+${coins(gain)}</span> vs selling today` : ''} · listing fee ${coins(Math.ceil(0.05 * sa.listAt * sa.have))} now, not refunded if you cancel`);
+        const gain = Math.round(TAX * (sa.listAt - Math.max(1, sa.lowAsk - 1)) * sa.have), fee = Math.ceil(0.05 * sa.listAt * sa.have);
+        kt('💰 get', `≈ ${coins(Math.round(TAX * sa.listAt * sa.have))}${gain > 0 ? ` · <span class="pg">+${coins(gain)}</span>` : ''} · fee ${coins(fee)}`,
+          `You get ≈ ${coinsTxt(Math.round(TAX * sa.listAt * sa.have))} after fees${gain > 0 ? `, ${coinsTxt(gain)} more than selling today` : ''}. Listing fee ${coinsTxt(fee)} now, not refunded if you cancel.`);
       }
     } else if (m.sellQty) {
-      kv('Your listings', Object.entries(m.asks || {}).sort((x, y) => x[0] - y[0]).map(([p, q]) => `${nn(q)} at ${coins(+p)}`).join(' · '));
-      kv('Cheapest now', coins(m.lowAsk));
+      kt('🏷 yours', Object.entries(m.asks || {}).sort((x, y) => x[0] - y[0]).map(([p, q]) => `${nn(q)} @ ${coins(+p)}`).join(' · '), 'Your listings');
+      kt('🏷 low', coins(m.lowAsk), 'Cheapest listing now');
     }
-    const links = [`<button class="link" data-copyname="${esc(it.name)}">⧉ Copy name</button>`,
-      it.o ? `<button class="link" data-tpcard="${id}">📅 Idea card</button>` : shownIds.has(id) ? `<button class="link" data-tpfocus="${id}">🔁 Idea</button>` : '',
-      `<a href="#" data-open="https://www.gw2bltc.com/en/item/${id}">gw2bltc</a>`, `<a href="#" data-open="${esc(wikiURL(it.name))}">wiki</a>`];
+    const links = [`<button class="link" data-copyname="${esc(it.name)}" title="Copy name for the TP search">⧉</button>`,
+      it.o ? `<button class="link" data-tpcard="${id}" title="Idea card">📅 ›</button>` : shownIds.has(id) ? `<button class="link" data-tpfocus="${id}" title="Idea">🔁 ›</button>` : '',
+      `<a href="#" data-open="https://www.gw2bltc.com/en/item/${id}" title="gw2bltc chart">📈</a>`, `<a href="#" data-open="${esc(wikiURL(it.name))}" title="Wiki">📖</a>`];
     return `<div class="idet"><dl class="kv">${rows.join('')}</dl><div class="obtn">${links.filter(Boolean).join(' ')}</div></div>`;
   }
   function paintOrders() {
@@ -1001,8 +1009,8 @@
     document.querySelectorAll('#tp-list .ob, #tp-list .mgo').forEach((el) => {
       const it = byId.get(+(el.dataset.ob || el.dataset.mgo));
       el.innerHTML = !it ? '' : it.acts.length
-        ? `<button class="pill bad golink" data-tpgo="${it.id}" title="Open in To do: ${esc(it.acts.map((x) => x.t.replace(/<[^>]+>/g, '')).join(' · '))}">${ICON[it.acts[0].k]} ${it.acts[0].t}${it.acts.length > 1 ? ' +' + (it.acts.length - 1) : ''} ›</button>`
-        : `<button class="pill ok golink" data-tpgo="${it.id}" title="Open in My items">✓ Yours ›</button>`;
+        ? `<button class="pill bad golink" data-tpgo="${it.id}" title="Open in To do: ${esc(it.acts.map((x) => x.tip || x.t.replace(/<[^>]+>/g, '')).join(' · '))}">${ICON[it.acts[0].k]} ${it.acts[0].t}${it.acts.length > 1 ? ' +' + (it.acts.length - 1) : ''} ›</button>`
+        : `<button class="pill ok golink" data-tpgo="${it.id}" title="Yours: open in My items">✓ 👤 ›</button>`;
     });
     const todo = ITEMS.filter((it) => it.acts.length);
     $('#tp-n-todo').textContent = MY ? todo.length : '';
@@ -1012,18 +1020,18 @@
   function paintMine() {
     const box = $('#tp-orders'), view = S.tpView;
     if (view === 'ideas') return;
-    if (!S.apiKey) { box.innerHTML = '<p class="empty">Add an API key with the <b>tradingpost</b> permission (plus <b>inventories</b> and <b>characters</b> for exact counts) in the Mastery tab to see your orders and items.</p>'; return; }
-    if (!MY) { if (myBusy || !box.innerHTML) box.innerHTML = '<p class="muted small">Checking your Trading Post…</p>'; return; }
+    if (!S.apiKey) { box.innerHTML = '<p class="empty" title="Add an API key with the tradingpost permission (plus inventories and characters for exact counts) in the Mastery tab to see your orders and items">🔑 <span class="chip">tradingpost</span> → 🧭</p>'; return; }
+    if (!MY) { if (myBusy || !box.innerHTML) box.innerHTML = '<p class="muted small" title="Checking your Trading Post">⏳</p>'; return; }
     const buys = ITEMS.filter((it) => it.m.buyQty), plain = ITEMS.filter((it) => it.m.sellQty && !(it.sa && !it.sa.sellNow));
     const waiting = ITEMS.filter((it) => it.stat.some(([c]) => c === 'hold')).length;
-    const head = `<div class="ohead small"><span class="muted">Checked ${fmtWhen(MY.ts)}</span> <button class="link" id="tp-orders-refresh" title="Check again (GW2 updates your orders every ~5 min)">↻</button>
-      ${buys.length ? `<span class="pill ${buys.every((it) => it.m.bidOk) ? 'ok' : 'bad'}">${buys.filter((it) => it.m.bidOk).length}/${buys.length} bids on top</span>` : ''}
-      ${plain.length ? `<span class="pill ${plain.every((it) => it.m.askOk) ? 'ok' : 'bad'}">${plain.filter((it) => it.m.askOk).length}/${plain.length} listings cheapest</span>` : ''}
-      ${waiting ? `<span class="pill hold">⏳ ${waiting} waiting for the season</span>` : ''}
-      ${MY.heldExact ? '' : '<span class="muted" title="Add inventories (and characters) to your key for exact counts">· owned counts estimated</span>'}</div>`;
+    const head = `<div class="ohead small"><span class="muted" title="Checked ${fmtWhen(MY.ts)}">🕑 ${fmtWhen(MY.ts)}</span> <button class="link" id="tp-orders-refresh" title="Check again (GW2 updates your orders every ~5 min)">↻</button>
+      ${buys.length ? `<span class="pill ${buys.every((it) => it.m.bidOk) ? 'ok' : 'bad'}" title="Bids on top">🛒 ${buys.filter((it) => it.m.bidOk).length}/${buys.length}</span>` : ''}
+      ${plain.length ? `<span class="pill ${plain.every((it) => it.m.askOk) ? 'ok' : 'bad'}" title="Listings that are the cheapest">🏷 ${plain.filter((it) => it.m.askOk).length}/${plain.length}</span>` : ''}
+      ${waiting ? `<span class="pill hold" title="Waiting for the season">⏳ ${waiting}</span>` : ''}
+      ${MY.heldExact ? '' : '<span class="muted" title="Owned counts are estimated from your last 90 days of trades: add inventories (and characters) to your key for exact counts">📦≈</span>'}</div>`;
     const rows = view === 'todo' ? ITEMS.filter((it) => it.acts.length) : ITEMS;
     box.innerHTML = head + (rows.length ? `<div class="irows">${rows.map(itemRowHTML).join('')}</div>`
-      : `<p class="oclear">${view === 'todo' ? '✓ Nothing needs doing.' : 'No open orders, and nothing seasonal in storage.'}</p>`);
+      : `<p class="oclear" title="${view === 'todo' ? 'Nothing needs doing' : 'No open orders, and nothing seasonal in storage'}">${view === 'todo' ? '✓' : '∅'}</p>`);
   }
   function setView(v) {
     S.tpView = ['todo', 'mine', 'ideas'].includes(v) ? v : 'todo';

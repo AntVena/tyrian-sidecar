@@ -206,12 +206,13 @@
     const drift = n ? (buy + sell) / 2 / mids[n >> 1] : 1;
     const bid = buy + 1, ask = sell - 1, profit = Math.round(TAX * ask - bid), roi = profit / bid;
     const weak = [];
-    if (buy < 30) weak.push('under 30c');
-    if (sold7 < 140 || bsold7 < 140) weak.push(`thin: ~${Math.round(Math.min(sold7, bsold7) / 7).toLocaleString()}/day on the slower side`);   // both sides trade 20+/day
-    if (n < 20) weak.push(n ? `only ${n} weeks of history` : 'no price history yet (fills in after a full refresh)');
-    else if (good / n < 0.8) weak.push(`gap paid in only ${good} of ${n} weeks`);                // gap paid in 80%+ of weeks
-    if (n && (drift < 0.85 || drift > 1.15)) weak.push(`price ${drift > 1 ? 'up' : 'down'} ${Math.round(Math.abs(drift - 1) * 100)}% on its 6-month middle`);   // not trending away right now
-    if (roi < 0.05) weak.push(profit > 0 ? `only +${(roi * 100).toFixed(1)}% after fees right now` : 'loses money at today\'s prices');
+    // each: [colour, chip, tooltip]; a null chip is a failed test the card already shows (the coloured %)
+    if (buy < 30) weak.push(['warn', '&lt;30c', 'Under 30c (steady flips need 30c+)']);
+    if (sold7 < 140 || bsold7 < 140) weak.push(['bad', `🐢 ${Math.round(Math.min(sold7, bsold7) / 7).toLocaleString()}/d`, 'Traded per day on the slower side (steady flips need 20+)']);
+    if (n < 20) weak.push(['warn', `📅 ${n ? n + 'w' : '–'}`, 'Weeks of price history (steady flips need 20+; fills in after a full refresh)']);
+    else if (good / n < 0.8) weak.push(['bad', `📅 ${good}/${n}`, 'Weeks the gap paid 5%+ after fees (steady flips need 80%)']);
+    if (n && (drift < 0.85 || drift > 1.15)) weak.push(['warn', `${drift > 1 ? '↗' : '↘'} ${Math.round(Math.abs(drift - 1) * 100)}%`, 'Price now vs its 6-month middle (steady flips stay within 15%)']);
+    if (roi < 0.05) weak.push([profit > 0 ? 'warn' : 'bad', null, 'Under 5% after fees right now']);
     return { kind: 'steady', id: +id, name, buy: bid, sell: ask, profit, roi, good, n, sold7, bsold7, b, s, gap: sell / buy - 1, weak };
   }
   function analyseSteadyRaw() {
@@ -223,14 +224,16 @@
   const favs = () => (S.tpFav && typeof S.tpFav === 'object' ? S.tpFav : (S.tpFav = {}));
   const isFav = (id) => !!favs()[id];
   const favBtn = (o) => `<button class="favbtn ${isFav(o.id) ? 'on' : ''}" data-fav="${o.id}" data-name="${esc(o.name)}" title="${isFav(o.id) ? 'Remove from ⭐ Favourites' : 'Add to ⭐ Favourites'}">${isFav(o.id) ? '★' : '☆'}</button>`;
-  // Under a favourite's name: does it pass the steady-flip tests, and the gap before fees.
+  // Under a favourite's name: chips for the steady-flip tests it fails (✓ if none) and the gap before fees.
+  const chip = (cls, txt, tip) => `<span class="chip ${cls}" title="${esc(tip)}">${txt}</span>`;
+  const gapChip = (g) => chip('', `Δ${Math.round(g * 100)}%`, 'Gap between buy and sell before the 15% fees');
   function favNote(o) {
     if (!isFav(o.id) || !o.weak) return '';
-    const gap = `gap ${o.gap >= 0 ? '+' : ''}${Math.round(o.gap * 100)}% before fees`;
-    return o.weak.length
-      ? `<div class="favnote weak" title="Shown because it's a favourite: it fails the tests for 🔁 Steady flips">⚠ ${esc(o.weak.join(' · '))} · ${gap}</div>`
-      : `<div class="favnote">✓ Passes the steady-flip tests · ${gap}</div>`;
+    const fails = o.weak.filter((w) => w[1]);
+    return `<div class="favnote">${fails.length ? fails.map((w) => chip(...w)).join('') : o.weak.length ? '' : chip('ok', '✓', 'Passes the steady-flip tests')}${gapChip(o.gap)}</div>`;
   }
+  // the % on a flip card: amber under the 5% steady-flip bar, red at a loss
+  const roiCls = (o) => (o.roi < 0 ? 'neg' : o.roi < 0.05 ? 'lo' : '');
 
   // ---- order size: fills before you're likely outbid -----------------------------------
   const FILL_TTL = 6 * 36e5;
@@ -567,11 +570,11 @@
       const hits = Object.entries(D.items).filter(([id, it]) => !fav[id] && it[0].toLowerCase().includes(q))
         .sort((x, y) => vol(y[1]) - vol(x[1])).slice(0, 8);
       html += hits.length
-        ? `<div class="favadd"><div class="small muted">Add to favourites:</div>${hits.map(([id, [name, buy, sell, s7, b7]]) => `<div class="far">${favBtn({ id: +id, name })}
-            <span class="nm">${esc(name)}</span> <span class="muted">${coins(buy)} → ${coins(sell)} · gap ${Math.round((sell / buy - 1) * 100)}% before fees · ~${Math.round(Math.min(s7, b7 || s7) / 7).toLocaleString()}/day</span></div>`).join('')}</div>`
-        : `<p class="small muted">No other traded item matches “${esc(q)}”. Only items that trade 50+ a week (and cost 20c+) are tracked.</p>`;
+        ? `<div class="favadd">${hits.map(([id, [name, buy, sell, s7, b7]]) => `<div class="far">${favBtn({ id: +id, name })}
+            <span class="nm">${esc(name)}</span> <span class="muted">${coins(buy)}→${coins(sell)}</span>${gapChip(sell / buy - 1)}${chip('', `${Math.round(Math.min(s7, b7 || s7) / 7).toLocaleString()}/d`, 'Traded per day on the slower side')}</div>`).join('')}</div>`
+        : `<p class="small muted" title="Only items that trade 50+ a week (and cost 20c+) are tracked">∅</p>`;
     }
-    if (!favIds.length && !q) html += '<p class="empty">No favourites yet. Type an item\'s name in the search box to add it, or tap ☆ on any idea card. Favourites show as flips here even when they don\'t pass the 🔁 Steady flips tests.</p>';
+    if (!favIds.length && !q) html += '<p class="empty" title="Search an item name, or tap ☆ on any idea card">☆ → 🔍</p>';
     return html;
   }
   // Running totals over the seasonal ideas on screen: what goes in, average per item, what comes out.
@@ -721,7 +724,7 @@
   function flipCardHTML(o, focus) {
     return `<div class="tcard big steady ${isFav(o.id) ? 'fav' : ''} ${focus && focus.id === o.id ? 'sel' : ''}" data-focus="${o.id}" data-fill="${o.id}" title="Click for the chart and details">
       <div class="ch"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search">${isFav(o.id) ? '⭐' : '🔁'} ${esc(o.name)}</span>
-        <span class="roi" title="Profit per item after the 15% TP fees">${o.roi >= 0 ? '+' : '−'}${Math.abs(Math.round(o.roi * 100))}%</span>${favBtn(o)}</div>
+        <span class="roi ${roiCls(o)}" title="Profit per item after the 15% TP fees">${o.roi >= 0 ? '+' : '−'}${(Math.abs(o.roi) * 100).toFixed(o.roi < 0.1 ? 1 : 0)}%</span>${favBtn(o)}</div>
       ${favNote(o)}
       <div data-scard="${o.id}" data-skind="flip">${flipCardInner(o, freshFill(o))}</div></div>`;
   }
@@ -773,7 +776,7 @@
     return `<div class="tpi steady">
       <div class="top"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search"><span title="${isFav(o.id) ? 'Favourite' : 'Steady flip (not seasonal)'}">${isFav(o.id) ? '⭐' : '🔁'}</span> ${esc(o.name)}</span>
         <span class="ob" data-ob="${o.id}"></span>
-        <span class="roi" title="Profit per item after the 15% TP fees">${o.roi >= 0 ? '+' : '−'}${Math.abs(Math.round(o.roi * 100))}%</span>${favBtn(o)}</div>
+        <span class="roi ${roiCls(o)}" title="Profit per item after the 15% TP fees">${o.roi >= 0 ? '+' : '−'}${(Math.abs(o.roi) * 100).toFixed(o.roi < 0.1 ? 1 : 0)}%</span>${favBtn(o)}</div>
       ${favNote(o)}
       <div class="act" data-price="${o.buy}" data-sell="${o.sell}" data-profit="${o.profit}" data-when="" data-sellwhen="">🛒 Working out how many to buy…</div>
       ${planLine(o)}

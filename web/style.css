@@ -280,7 +280,7 @@ ul.events li.empty { display: block; }
 .fsub button.live .when, .ftabs .when { color: var(--good); font-weight: 600; }
 /* seasonal idea cards: buy vs sell, balanced by the sell rate */
 .cards .tcard.big { grid-column: span 2; padding: 8px 10px; }
-@media (max-width: 460px) { .cards .tcard.big { grid-column: auto; } }
+@media (max-width: 460px) { .cards { grid-template-columns: 1fr; } .cards .tcard.big { grid-column: auto; } }
 .tcard.big .ch .roi { color: var(--good); font-weight: 700; font-size: 12px; margin-left: auto; }
 .tcard.big .sides { display: grid; grid-template-columns: 1fr auto 1fr; gap: 6px; margin: 6px 0 4px; font-size: 11.5px; }
 .tcard.big .side { background: var(--panel-2); border-radius: 5px; padding: 5px 7px; min-width: 0; }
@@ -405,9 +405,15 @@ body.mobile .star, body.mobile .wpbtn, body.mobile .tchip, body.mobile .xchip { 
 .favbtn:hover { color: #e8c547; }
 .favbtn.on { color: #e8c547; }
 .tcard.steady.fav { border-left-color: #e8c547; }
-.favnote { font-size: 11px; color: var(--muted); margin: 1px 0; }
-.favnote.weak { color: var(--accent); }
+.favnote { display: flex; flex-wrap: wrap; gap: 3px; margin: 1px 0; }
+.chip { display: inline-block; font-size: 10.5px; font-weight: 600; padding: 0 5px; border-radius: 8px; line-height: 1.6; white-space: nowrap;
+  background: var(--panel-2); color: var(--muted); }
+.chip.ok { background: color-mix(in srgb, var(--good) 22%, var(--panel)); color: #a8e3ab; }
+.chip.warn { background: color-mix(in srgb, var(--accent) 22%, var(--panel)); color: var(--accent); }
+.chip.bad { background: color-mix(in srgb, #e07a5f 25%, var(--panel)); color: #ffb3a0; }
+.tcard.big .ch .roi.lo, .tpi .roi.lo { color: var(--accent); }
+.tcard.big .ch .roi.neg, .tpi .roi.neg { color: #e07a5f; }
 .favadd { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
-.favadd .far { display: flex; gap: 6px; align-items: baseline; font-size: 12px; padding: 2px 0; flex-wrap: wrap; }
+.favadd .far { display: flex; gap: 4px 6px; align-items: baseline; font-size: 12px; padding: 2px 0; flex-wrap: wrap; }
 .favadd .far .favbtn { padding: 0; }
 .favadd .nm { font-weight: 600; }

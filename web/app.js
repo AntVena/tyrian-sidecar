@@ -120,6 +120,61 @@ document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () 
 // Phones: no window to keep on top; the layout tightens up (style.css, body.mobile).
 const MOBILE = BOOT.platform === 'android' || BOOT.platform === 'ios';
 if (MOBILE) document.body.classList.add('mobile');
+// Touch screens have no hover, so the tooltips that explain the symbols open by touch instead:
+//  - tap something that only explains (a chip, a number, a label): its explanation pops up;
+//    tap it again while it's showing to do what it does, if anything (e.g. open the card it's on)
+//  - long-press anything with an explanation, buttons too: it pops up and the tap is cancelled
+// Any other tap, a scroll, or 8 seconds close it.
+const TOUCH = MOBILE || matchMedia('(hover: none)').matches;
+const ACTS = 'button, a, input, select, textarea, label, summary, [data-focus], [data-copyname], [data-ccopy], [data-chat], [data-region], .shot';
+let tipFor = null, tipTimer = null;
+function hideTip() { $('#tip').classList.add('hidden'); tipFor = null; clearTimeout(tipTimer); }
+function showTip(el) {
+  const t = el.getAttribute('title'); if (!t) return;
+  const tip = $('#tip');
+  tip.textContent = t; tip.classList.remove('hidden');
+  const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+  const left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width / 2 - w / 2));
+  const top = r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(6, r.top - h - 6);
+  tip.style.left = left + 'px'; tip.style.top = top + 'px';
+  tipFor = el; clearTimeout(tipTimer); tipTimer = setTimeout(hideTip, 8000);
+}
+if (TOUCH) {
+  document.body.classList.add('touch');
+  let press = null, pressed = false, start = null;
+  // Explain-only: has an explanation and isn't (inside) a control of its own, or sits inside one (a chip on a card).
+  const explainOnly = (el) => {
+    const t = el && el.closest('[title]'), act = el && el.closest(ACTS);
+    return t && t !== tipFor && !(act && (act === t || t.contains(act))) ? t : null;
+  };
+  window.addEventListener('touchstart', (e) => {
+    pressed = false; clearTimeout(press);
+    const p = e.touches[0]; start = p ? { x: p.clientX, y: p.clientY } : null;
+    const el = e.target.closest && e.target.closest('[title]');
+    if (el) press = setTimeout(() => { pressed = true; showTip(el); }, 450);
+  }, { passive: true, capture: true });
+  window.addEventListener('touchmove', (e) => {
+    const p = e.touches[0];
+    if (!start || !p || Math.hypot(p.clientX - start.x, p.clientY - start.y) > 10) { clearTimeout(press); start = null; }
+  }, { passive: true, capture: true });
+  // A short tap is judged where the finger actually was: the browser's tap targeting would otherwise move a
+  // tap on a small chip to the nearest link or button, which isn't what was tapped.
+  window.addEventListener('touchend', (e) => {
+    clearTimeout(press);
+    if (pressed || !start) return;
+    const t = explainOnly(document.elementFromPoint(start.x, start.y));
+    if (t) { e.preventDefault(); showTip(t); }          // no click follows
+  }, { passive: false, capture: true });
+  window.addEventListener('scroll', () => { if (tipFor) hideTip(); }, { passive: true, capture: true });
+  window.addEventListener('contextmenu', (e) => { if (pressed) e.preventDefault(); }, true);
+  // Runs before every other click handler (window, capture), so an explanation can take the tap.
+  window.addEventListener('click', (e) => {
+    if (pressed) { pressed = false; e.preventDefault(); e.stopPropagation(); return; }   // the long-press showed it
+    const t = explainOnly(e.target);                                                     // taps without touch events (pens)
+    if (t) { e.preventDefault(); e.stopPropagation(); showTip(t); return; }
+    if (tipFor) hideTip();                                                              // second tap: let it act
+  }, true);
+}
 // Desktop app: Ctrl+R (⌘R) reloads and fetches the schedule again, Ctrl+Q quits.
 if (TAURI && !MOBILE) document.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;

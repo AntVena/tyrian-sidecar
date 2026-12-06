@@ -533,3 +533,10 @@ button.icon { padding: 4px 9px; min-width: 34px; }
   .ccnt { min-width: 64px; }
   .cfolds { grid-template-columns: 1fr; gap: 5px; }
 }
+
+/* tap-to-explain bubble (touch screens) */
+.tip { position: fixed; z-index: 60; max-width: min(320px, calc(100vw - 12px)); background: #2f3039; color: var(--text);
+  border: 1px solid var(--accent); border-radius: 8px; padding: 6px 9px; font-size: 12.5px; line-height: 1.35;
+  box-shadow: 0 4px 16px rgba(0,0,0,.5); pointer-events: none; }
+body.touch [title] { -webkit-touch-callout: none; }
+body.touch .chip[title], body.touch .stat[title], body.touch dt[title] { cursor: help; }

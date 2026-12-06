@@ -2,7 +2,7 @@
 
 A lightweight window to keep next to Guild Wars 2, with some of what Blish HUD offers on Windows. It runs on **macOS**, **Linux** and **Android**, and doesn't touch the game itself.
 
-The interface is built to fit a phone: symbols, numbers and colour instead of sentences, with the explanation of each in its tooltip (hover, or long-press on a phone). In the Trading Post, **?** shows a key to the symbols.
+The interface is built to fit a phone: symbols, numbers and colour instead of sentences, with the explanation of each in its tooltip. On a phone, tap a symbol, chip or number to see what it means (tap again to use it); long-press a button to see what it does without pressing it. In the Trading Post, **?** shows a key to the symbols.
 
 - **Timers**: world bosses, map metas, festivals and more from the GW2 Wiki schedule. Each event shows its start, end and when to start grouping, with the closest waypoint (click to copy it into chat). Filter by expansion and type (several at once). ★ events can send you a desktop alert. Alerts can be turned off or muted for an hour or four, several at once arrive as one notification, and restarting the app never repeats one.
 - **Mastery**: your missing mastery points, grouped by region, with where to find each one and the waypoint to get there. Map insights show the wiki's full "Getting there" route and notes next to its map crop and screenshots (click one to enlarge it), so you don't need to open the wiki. Needs a GW2 API key with the `account` and `progression` permissions.

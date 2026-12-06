@@ -26,7 +26,7 @@ The easiest way is a release build from the [Releases page](https://github.com/A
   | Arch, Manjaro, SteamOS | `sudo pacman -S webkit2gtk-4.1` |
 
   Start **Tyrian Sidecar** from your app menu, or run `tyrian-sidecar`. "On top" uses the window manager's keep-above hint. It works on X11 and most Wayland desktops, but some Wayland compositors ignore it.
-- **Android**: download `tyrian-sidecar-android.apk` on your phone and open it (allow installs from your browser when asked). ★ alerts are handed to Android ahead of time, so they arrive while the app is closed, for two days after you last opened it.
+- **Android**: on your phone, tap **[Download for Android](https://github.com/AntVena/tyrian-sidecar/releases/latest/download/tyrian-sidecar-android.apk)** (`tyrian-sidecar-android.apk`, always the latest release) and open it (allow installs from your browser when asked). ★ alerts are handed to Android ahead of time, so they arrive while the app is closed, for two days after you last opened it.
 
 Or build it from source as below.
 

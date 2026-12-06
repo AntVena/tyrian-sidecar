@@ -399,3 +399,15 @@ button.link.ver:hover { color: var(--accent); }
 body.mobile { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 body.mobile .pin { display: none; }
 body.mobile .star, body.mobile .wpbtn, body.mobile .tchip, body.mobile .xchip { min-height: 32px; }
+
+/* favourites */
+.favbtn { background: none; border: 0; padding: 0 0 0 4px; margin: 0; font-size: 14px; line-height: 1; color: var(--muted); cursor: pointer; flex: none; }
+.favbtn:hover { color: #e8c547; }
+.favbtn.on { color: #e8c547; }
+.tcard.steady.fav { border-left-color: #e8c547; }
+.favnote { font-size: 11px; color: var(--muted); margin: 1px 0; }
+.favnote.weak { color: var(--accent); }
+.favadd { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; margin-bottom: 8px; }
+.favadd .far { display: flex; gap: 6px; align-items: baseline; font-size: 12px; padding: 2px 0; flex-wrap: wrap; }
+.favadd .far .favbtn { padding: 0; }
+.favadd .nm { font-weight: 600; }

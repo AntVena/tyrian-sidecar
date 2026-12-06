@@ -5,6 +5,7 @@
    compare: "where was this item at this time last year / the year before, and how high did it go
    in the following N weeks?"  Only new weeks are downloaded on later refreshes.
    Steady flips: items whose buy/sell gap paid after fees in most of the last 26 weekly snapshots.
+   Favourites: items you picked to flip regularly; shown as flips whatever the steady-flip tests say.
    Order size: from each shown item's hourly history (last 14 days, recent days weighted more):
    units sold into buy orders per hour x how long a top bid usually lasts before it is outbid. */
 'use strict';
@@ -77,9 +78,10 @@
     try {
       st('Fetching current prices…');
       const live = await dwJSON(DW + '/v1/items/json?fields=id,name,buy_price,sell_price,7d_sell_sold,7d_buy_sold');
-      const items = {};
+      const items = {}, fav = favs();
       for (const i of live) {
-        if (((i['7d_sell_sold'] || 0) >= 50 || (i['7d_buy_sold'] || 0) >= 50) && (i.buy_price || 0) >= 20 && (i.sell_price || 0) > 0)
+        if ((((i['7d_sell_sold'] || 0) >= 50 || (i['7d_buy_sold'] || 0) >= 50) && (i.buy_price || 0) >= 20 && (i.sell_price || 0) > 0)
+          || (fav[i.id] && i.buy_price > 0 && i.sell_price > 0))   // favourites stay tracked even when they go quiet
           items[i.id] = [i.name, i.buy_price, i.sell_price, i['7d_sell_sold'] || 0, i['7d_buy_sold'] || 0];
       }
       const dates = weekDates();
@@ -190,25 +192,44 @@
   }
 
   // Steady flips: bid 1c over the top buy order, list 1c under the lowest listing.
+  // flipOf works one item out as a flip; `weak` lists the steady-flip tests it fails (none = a steady flip).
+  function flipOf(id) {
+    const it = D.items[id]; if (!it) return null;
+    const [name, buy, sell, sold7, bsold7] = it;
+    const b = D.bb[id] || [], s = D.ss[id] || [];
+    let n = 0, good = 0; const mids = [];
+    for (let j = 0; j < b.length; j++) if (b[j] && s[j]) {
+      n++; mids.push((b[j] + s[j]) / 2);
+      if ((TAX * s[j] - b[j]) / b[j] >= 0.05) good++;
+    }
+    mids.sort((x, y) => x - y);
+    const drift = n ? (buy + sell) / 2 / mids[n >> 1] : 1;
+    const bid = buy + 1, ask = sell - 1, profit = Math.round(TAX * ask - bid), roi = profit / bid;
+    const weak = [];
+    if (buy < 30) weak.push('under 30c');
+    if (sold7 < 140 || bsold7 < 140) weak.push(`thin: ~${Math.round(Math.min(sold7, bsold7) / 7).toLocaleString()}/day on the slower side`);   // both sides trade 20+/day
+    if (n < 20) weak.push(n ? `only ${n} weeks of history` : 'no price history yet (fills in after a full refresh)');
+    else if (good / n < 0.8) weak.push(`gap paid in only ${good} of ${n} weeks`);                // gap paid in 80%+ of weeks
+    if (n && (drift < 0.85 || drift > 1.15)) weak.push(`price ${drift > 1 ? 'up' : 'down'} ${Math.round(Math.abs(drift - 1) * 100)}% on its 6-month middle`);   // not trending away right now
+    if (roi < 0.05) weak.push(profit > 0 ? `only +${(roi * 100).toFixed(1)}% after fees right now` : 'loses money at today\'s prices');
+    return { kind: 'steady', id: +id, name, buy: bid, sell: ask, profit, roi, good, n, sold7, bsold7, b, s, gap: sell / buy - 1, weak };
+  }
   function analyseSteadyRaw() {
     const out = [];
-    for (const [id, [name, buy, sell, sold7, bsold7]] of Object.entries(D.items)) {
-      if (buy < 30 || sold7 < 140 || bsold7 < 140) continue;          // both sides trade 20+/day
-      const b = D.bb[id], s = D.ss[id]; if (!b) continue;
-      let n = 0, good = 0; const mids = [];
-      for (let j = 0; j < b.length; j++) if (b[j] && s[j]) {
-        n++; mids.push((b[j] + s[j]) / 2);
-        if ((TAX * s[j] - b[j]) / b[j] >= 0.05) good++;
-      }
-      if (n < 20 || good / n < 0.8) continue;                          // gap paid in 80%+ of weeks
-      mids.sort((x, y) => x - y);
-      const drift = (buy + sell) / 2 / mids[n >> 1];
-      if (drift < 0.85 || drift > 1.15) continue;                      // not trending away right now
-      const bid = buy + 1, ask = sell - 1, profit = Math.round(TAX * ask - bid), roi = profit / bid;
-      if (roi < 0.05) continue;
-      out.push({ kind: 'steady', id: +id, name, buy: bid, sell: ask, profit, roi, good, n, sold7, bsold7, b, s });
-    }
+    for (const id of Object.keys(D.items)) { const o = flipOf(id); if (o && !o.weak.length) out.push(o); }
     return out;
+  }
+  // ---- favourites: { id: name } in S.tpFav ------------------------------------------------
+  const favs = () => (S.tpFav && typeof S.tpFav === 'object' ? S.tpFav : (S.tpFav = {}));
+  const isFav = (id) => !!favs()[id];
+  const favBtn = (o) => `<button class="favbtn ${isFav(o.id) ? 'on' : ''}" data-fav="${o.id}" data-name="${esc(o.name)}" title="${isFav(o.id) ? 'Remove from ⭐ Favourites' : 'Add to ⭐ Favourites'}">${isFav(o.id) ? '★' : '☆'}</button>`;
+  // Under a favourite's name: does it pass the steady-flip tests, and the gap before fees.
+  function favNote(o) {
+    if (!isFav(o.id) || !o.weak) return '';
+    const gap = `gap ${o.gap >= 0 ? '+' : ''}${Math.round(o.gap * 100)}% before fees`;
+    return o.weak.length
+      ? `<div class="favnote weak" title="Shown because it's a favourite: it fails the tests for 🔁 Steady flips">⚠ ${esc(o.weak.join(' · '))} · ${gap}</div>`
+      : `<div class="favnote">✓ Passes the steady-flip tests · ${gap}</div>`;
   }
 
   // ---- order size: fills before you're likely outbid -----------------------------------
@@ -296,7 +317,7 @@
       const act = el.closest('.tpi') && el.closest('.tpi').querySelector('.act');
       if (act) act.innerHTML = actHTML(fd.none ? null : fd, act.dataset);
     });
-    document.querySelectorAll(`#tp-list [data-scard="${id}"]`).forEach((el) => { el.innerHTML = cardInner(id, fd.none ? null : fd); });
+    document.querySelectorAll(`#tp-list [data-scard="${id}"]`).forEach((el) => { el.innerHTML = cardInner(id, fd.none ? null : fd, el.dataset.skind); });
     paintTotals();
     return true;
   }
@@ -480,31 +501,36 @@
     const all = analyse(H);
     const inSeason = new Set(all.map((o) => o.id));
     const allSteady = analyseSteady().filter((o) => !inSeason.has(o.id));
+    const favIds = Object.keys(favs()), favList = favIds.map(flipOf).filter(Boolean);
     const tab = tpTab(), sub = tab === 'season' ? tpSub() : 'all';
-    const wantSeason = tab !== 'steady', wantSteady = tab !== 'season';
+    const wantSeason = tab === 'all' || tab === 'season', wantSteady = tab === 'all' || tab === 'steady';
     $('#tp').classList.toggle('steady-only', !wantSeason);
     const seasonal = !wantSeason ? [] : all.filter((o) => (!regOnly || o.regular) && (sub === 'all' || subOf(o) === sub));
-    const steady = !wantSteady ? [] : allSteady;
-    const counts = { season: 0, steady: allSteady.length };
+    const steady = tab === 'fav' ? favList : !wantSteady ? [] : allSteady;
+    const counts = { season: 0, steady: allSteady.length, fav: favIds.length };
     for (const o of all) if (!regOnly || o.regular) { counts[subOf(o)] = (counts[subOf(o)] || 0) + 1; counts.season++; }
     counts.all = counts.season + counts.steady;
     renderTabs(counts);
     const total = seasonal.length + steady.length;
     ideaLimit = {}; for (const o of all.concat(allSteady)) ideaLimit[o.id] = o.kind === 'steady' ? o.buy : o.buyAt;
+    for (const o of favList) if (!ideaLimit[o.id]) ideaLimit[o.id] = o.buy;
     ideaSeason = {}; for (const o of all) ideaSeason[o.id] = o;
     ideaSteady = {}; for (const o of allSteady) ideaSteady[o.id] = o;      // every seasonal item, whatever the filters
+    for (const o of favList) if (tab === 'fav' || !ideaSteady[o.id]) ideaSteady[o.id] = o;   // a favourite always has a flip card
     const list = seasonal.concat(steady).filter((o) => !q || o.name.toLowerCase().includes(q))
       .sort(SORTS[$('#tp-sort').value] || SORTS.roi);
     const sortBy = $('#tp-sort').value;
     $('#tp').classList.toggle('plan-mode', sortBy === 'plan');
     list.forEach((o) => { delete o.plan; });
     let planHead = '';
-    if (sortBy === 'plan') {
+    if (sortBy === 'plan' && !(tab === 'fav' && !list.length)) {
       // order sizes for the best ~100 by return, then spread the budget over them
       const need = list.slice(0, 100).filter((o) => !freshFill(o) && !(FILL[o.id] && FILL[o.id].none && Date.now() - FILL[o.id].ts < FILL_TTL));
       if (need.length) estimateThenRender(need);
       const P = makePlan(list.slice(0, 100));
-      list.length = 0; list.push(...P.rows);
+      // favourites stay on screen even when the plan leaves them out: planned ones first
+      const rest = tab === 'fav' ? list.filter((o) => !P.rows.includes(o)) : [];
+      list.length = 0; list.push(...P.rows, ...rest);
       const g = (c) => coins(sv(c));
       const pq = P.rows.reduce((t, o) => t + (o.plan.steady ? 0 : o.plan.qty), 0), pi = P.rows.reduce((t, o) => t + (o.plan.steady ? 0 : o.plan.capital), 0);
       planHead = `<div class="plansum">💰 <b>Plan for ${g(P.budget)}</b>: ${P.rows.length} items · <b>${g(P.invested)}</b> invested${pq ? ` <span class="muted">(seasonal avg ${coins(pi / pq)}/item)</span>` : ''} → ≈ <b class="pg">${g(P.profit)}</b> expected profit total
@@ -523,14 +549,30 @@
     const asOf = new Date(D.ts);
     const focus = list.find((o) => o.id === S.tpFocus) || null;
     shownIds = new Set(list.map((o) => o.id));
-    $('#tp-list').innerHTML = festHead(sub) + planHead + `<p class="small muted">Showing ${list.length} of ${total} items · prices as of ${fmtWhen(D.ts)}${Date.now() - D.ts > 12 * 36e5 ? ' <b>(old — press Refresh prices)</b>' : ''}</p>` + (focus && focus.kind !== 'steady' ? `<p class="tp-legend">Charts:<i style="color:#f4f2ec"></i>this year<i style="color:var(--accent)"></i>last year<i style="color:#7f8aa3;border-top-style:dashed"></i>2 years ago · scaled to each year's price on today's date · <span class="when-buy">▮ buy</span> <span class="when-sell">▮ sell</span> windows</p>` : '') +
+    $('#tp-list').innerHTML = festHead(sub) + (tab === 'fav' ? favHead(q, favIds) : '') + planHead + `<p class="small muted">Showing ${list.length} of ${total} items · prices as of ${fmtWhen(D.ts)}${Date.now() - D.ts > 12 * 36e5 ? ' <b>(old — press Refresh prices)</b>' : ''}</p>` + (focus && focus.kind !== 'steady' ? `<p class="tp-legend">Charts:<i style="color:#f4f2ec"></i>this year<i style="color:var(--accent)"></i>last year<i style="color:#7f8aa3;border-top-style:dashed"></i>2 years ago · scaled to each year's price on today's date · <span class="when-buy">▮ buy</span> <span class="when-sell">▮ sell</span> windows</p>` : '') +
       (focus ? `<div class="focus"><div class="focus-h">📌 <b>Details</b> <span class="muted">— click any card to show it here</span> <button class="link" id="tp-unfocus">close</button></div>${rowHTML(focus, H)}</div>` : '')
       + '<div id="tp-totals" class="seasontot small"></div>'
-      + (list.length ? `<div class="cards">${list.map((o) => (o.kind === 'steady' ? flipCardHTML(o, focus) : bigCardHTML(o, focus))).join('')}</div>` : '<p class="empty">Nothing matches.</p>');
+      + (list.length ? `<div class="cards">${list.map((o) => (o.kind === 'steady' ? flipCardHTML(o, focus) : bigCardHTML(o, focus))).join('')}</div>`
+        : tab === 'fav' && !favIds.length ? '' : '<p class="empty">Nothing matches.</p>');
     document.querySelectorAll('#tp-list [data-fill]').forEach((el) => { if (!showFill(el)) fillObserver.observe(el); });
     shownSeason = list.filter((o) => o.kind !== 'steady');
     paintTotals();
     paintOrders();
+  }
+  // Favourites tab: how to add one, and (while searching) traded items to add.
+  function favHead(q, favIds) {
+    let html = '';
+    if (q) {
+      const fav = favs(), vol = (it) => Math.min(it[3], it[4] || it[3]);
+      const hits = Object.entries(D.items).filter(([id, it]) => !fav[id] && it[0].toLowerCase().includes(q))
+        .sort((x, y) => vol(y[1]) - vol(x[1])).slice(0, 8);
+      html += hits.length
+        ? `<div class="favadd"><div class="small muted">Add to favourites:</div>${hits.map(([id, [name, buy, sell, s7, b7]]) => `<div class="far">${favBtn({ id: +id, name })}
+            <span class="nm">${esc(name)}</span> <span class="muted">${coins(buy)} → ${coins(sell)} · gap ${Math.round((sell / buy - 1) * 100)}% before fees · ~${Math.round(Math.min(s7, b7 || s7) / 7).toLocaleString()}/day</span></div>`).join('')}</div>`
+        : `<p class="small muted">No other traded item matches “${esc(q)}”. Only items that trade 50+ a week (and cost 20c+) are tracked.</p>`;
+    }
+    if (!favIds.length && !q) html += '<p class="empty">No favourites yet. Type an item\'s name in the search box to add it, or tap ☆ on any idea card. Favourites show as flips here even when they don\'t pass the 🔁 Steady flips tests.</p>';
+    return html;
   }
   // Running totals over the seasonal ideas on screen: what goes in, average per item, what comes out.
   let shownSeason = [];
@@ -551,7 +593,7 @@
   }
   // ---- tabs: All / 📅 Seasonal / 🔁 Steady flips; Seasonal has one subtab per festival (soonest
   // first). Only the Ideas view has tabs.
-  function tpTab() { return ['all', 'season', 'steady'].includes(S.tpTab) ? S.tpTab : 'all'; }
+  function tpTab() { return ['all', 'season', 'steady', 'fav'].includes(S.tpTab) ? S.tpTab : 'all'; }
   function tpSub() { const t = S.tpSub || 'all'; return t === 'all' || t === '-' || FESTIVALS.some(([n]) => n === t) ? t : 'all'; }
   function renderTabs(counts) {
     const sell = false, tab = tpTab(), sub = tpSub();
@@ -560,7 +602,8 @@
     const live = fests.find(([, d]) => d === 0);
     $('#tp-tabs').innerHTML = sell ? '' : [['all', 'All', counts.all, 'Every idea'],
       ['season', `📅 Seasonal${live ? ` <span class="when">${live[0][1]} now</span>` : ''}`, counts.season, 'Buy ahead of a festival, sell into it'],
-      ['steady', '🔁 Steady flips', counts.steady, 'Buy/sell gap that has paid almost every week for six months']]
+      ['steady', '🔁 Steady flips', counts.steady, 'Buy/sell gap that has paid almost every week for six months'],
+      ['fav', '⭐ Favourites', counts.fav, 'Items you picked to flip regularly, shown whatever the steady-flip tests say']]
       .map(([k, label, n, tip]) => `<button class="${tab === k ? 'on' : ''}" data-tptab="${k}" title="${esc(tip)}">${label}${num(n)}</button>`).join('');
     const showSub = sell || tab === 'season';
     $('#tp-subtabs').classList.toggle('hidden', !showSub);
@@ -586,7 +629,7 @@
     return `<div class="tpi">
         <div class="top"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search">${o.fest ? `<span title="${esc(o.fest.n)}">${o.fest.e}</span> ` : ''}${esc(o.name)}</span>
           <span class="ob" data-ob="${o.id}"></span>
-          <span class="roi" title="Profit per item after the 15% TP fees">+${Math.round(o.roi * 100)}%</span></div>
+          <span class="roi" title="Profit per item after the 15% TP fees">+${Math.round(o.roi * 100)}%</span>${favBtn(o)}</div>
         <div class="act" data-id="${o.id}" data-price="${o.buyAt}" data-sell="${o.exp}" data-profit="${o.profit}"
           data-when="${o.buyWin ? esc(weekRange(o.buyWin)) : 'now'}" data-sellwhen="${esc(weekRange(o.sellWin))}">🛒 Working out how many to buy…</div>
         ${planLine(o)}
@@ -606,7 +649,7 @@
   function bigCardHTML(o, focus) {
     return `<div class="tcard big ${focus && focus.id === o.id ? 'sel' : ''}" data-focus="${o.id}" data-fill="${o.id}" title="Click for the chart and details">
       <div class="ch"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search">${o.fest ? o.fest.e : '📅'} ${esc(o.name)}</span>
-        <span class="roi" title="Profit per item after the 15% TP fees">+${Math.round(o.roi * 100)}%</span></div>
+        <span class="roi" title="Profit per item after the 15% TP fees">+${Math.round(o.roi * 100)}%</span>${favBtn(o)}</div>
       <div data-scard="${o.id}">${bigCardInner(o, freshFill(o))}</div></div>`;
   }
   function bigCardInner(o, fd) {
@@ -670,16 +713,17 @@
       ${qty > 0 ? `<div class="mbar ${over ? 'over' : ''}"><i style="width:${pc.toFixed(1)}%"></i></div>` : ''}
       <div class="macts">${acts.join(' ')}</div></div>`;
   }
-  const cardInner = (id, fd) => (ideaSeason[id] ? bigCardInner(ideaSeason[id], fd) : ideaSteady[id] ? flipCardInner(ideaSteady[id], fd) : '');
+  const cardInner = (id, fd, k) => (k !== 'flip' && ideaSeason[id] ? bigCardInner(ideaSeason[id], fd) : ideaSteady[id] ? flipCardInner(ideaSteady[id], fd) : '');
   // Steady flip card: the same layout as a seasonal card (money, then buy side → sell side, then a
   // balance bar) so the two read as one kind of thing. The time frame is a flip's, not a season's:
   // how big an order fills before you're outbid, how many to list at once before you're undercut,
   // and how long one order takes to sell.
   function flipCardHTML(o, focus) {
-    return `<div class="tcard big steady ${focus && focus.id === o.id ? 'sel' : ''}" data-focus="${o.id}" data-fill="${o.id}" title="Click for the chart and details">
-      <div class="ch"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search">🔁 ${esc(o.name)}</span>
-        <span class="roi" title="Profit per item after the 15% TP fees">+${Math.round(o.roi * 100)}%</span></div>
-      <div data-scard="${o.id}">${flipCardInner(o, freshFill(o))}</div></div>`;
+    return `<div class="tcard big steady ${isFav(o.id) ? 'fav' : ''} ${focus && focus.id === o.id ? 'sel' : ''}" data-focus="${o.id}" data-fill="${o.id}" title="Click for the chart and details">
+      <div class="ch"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search">${isFav(o.id) ? '⭐' : '🔁'} ${esc(o.name)}</span>
+        <span class="roi" title="Profit per item after the 15% TP fees">${o.roi >= 0 ? '+' : '−'}${Math.abs(Math.round(o.roi * 100))}%</span>${favBtn(o)}</div>
+      ${favNote(o)}
+      <div data-scard="${o.id}" data-skind="flip">${flipCardInner(o, freshFill(o))}</div></div>`;
   }
   function flipCardInner(o, fd) {
     const cap = fd ? capacity(o) : null, p = o.plan && o.plan.steady ? o.plan : cap;
@@ -690,7 +734,7 @@
       ${stat('Invested', p ? coins(sv(p.capital)) : '…', 'Stock tied up at once: about two days of flipping at your checking rate')}
       ${stat('Profit / week', p ? '+' + coins(sv(p.profit)) : '…', p ? `Flipping ~${rate(p.perDay)} a day for a week, after the 15% fees` : '', 'pg')}
       ${stat('Avg / item', coins(o.buy), 'Your buy order price (the most you pay each)')}
-      ${stat('Profit / item', '+' + coins(o.profit), `After fees · +${Math.round(o.roi * 100)}%`, 'pg')}</div>`;
+      ${stat('Profit / item', o.profit >= 0 ? '+' + coins(o.profit) : '−' + coins(-o.profit), `After fees · ${o.roi >= 0 ? '+' : '−'}${Math.abs(Math.round(o.roi * 100))}%`, o.profit >= 0 ? 'pg' : '')}</div>`;
     // Where your own order sits decides the price: never outbid or undercut yourself.
     //  lead (green): you're the top bid / cheapest listing, so add more at your own price
     //  beat (amber): someone is ahead, so beat them by 1c
@@ -722,18 +766,19 @@
       bal = `<div class="bal" title="Bar = what sells per day. Green line = what you can buy per day. You flip the smaller of the two.">
         <div class="bar"><i class="cansell" style="width:${pc(r.sellDay)}%"></i><i class="canbuy" style="width:${pc(r.buyDay)}%"></i><i class="qty" style="left:${pc(cap.perDay)}%"></i></div>
         <div class="small muted">⚖️ Flip ~<b>${rate(cap.perDay)}</b>/day · ${r.sellDay < r.buyDay ? 'sell-limited' : 'buy-limited'} · paid in ${o.good} of ${o.n} weeks${p && p.partial ? ' · part-funded' : ''}</div></div>`;
-    } else bal = `<div class="small muted">${fd === null && FILL[o.id] && FILL[o.id].none ? 'Not enough recent trades to size this; try a small order.' : 'Sizing from recent buy and sell rates…'}</div>`;
+    } else bal = `<div class="small muted">${o.profit <= 0 ? 'No profit after fees at today\'s prices: wait for the gap to open.' : fd === null && FILL[o.id] && FILL[o.id].none ? 'Not enough recent trades to size this; try a small order.' : 'Sizing from recent buy and sell rates…'}</div>`;
     return `${money}<div class="sides">${buy}<div class="arrow">→</div>${sell}</div>${bal}`;
   }
   function steadyHTML(o) {
     return `<div class="tpi steady">
-      <div class="top"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search"><span title="Steady flip (not seasonal)">🔁</span> ${esc(o.name)}</span>
+      <div class="top"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search"><span title="${isFav(o.id) ? 'Favourite' : 'Steady flip (not seasonal)'}">${isFav(o.id) ? '⭐' : '🔁'}</span> ${esc(o.name)}</span>
         <span class="ob" data-ob="${o.id}"></span>
-        <span class="roi" title="Profit per item after the 15% TP fees">+${Math.round(o.roi * 100)}%</span></div>
+        <span class="roi" title="Profit per item after the 15% TP fees">${o.roi >= 0 ? '+' : '−'}${Math.abs(Math.round(o.roi * 100))}%</span>${favBtn(o)}</div>
+      ${favNote(o)}
       <div class="act" data-price="${o.buy}" data-sell="${o.sell}" data-profit="${o.profit}" data-when="" data-sellwhen="">🛒 Working out how many to buy…</div>
       ${planLine(o)}
       <div class="tpline"><span class="when-buy">Buy order</span> ~${coins(o.buy)} → <span class="when-sell">list</span> ~${coins(o.sell)} · <b>${coins(o.profit)}</b> each</div>
-      <div class="tpline muted">Steady flip: the gap paid after fees in ${o.good} of the last ${o.n} weeks · ~${Math.round(o.sold7 / 7).toLocaleString()}/day bought from listings · ~${Math.round(o.bsold7 / 7).toLocaleString()}/day sold to buy orders</div>
+      <div class="tpline muted">${o.weak && o.weak.length ? 'Favourite' : 'Steady flip'}: the gap paid after fees in ${o.good} of the last ${o.n} weeks · ~${Math.round(o.sold7 / 7).toLocaleString()}/day bought from listings · ~${Math.round(o.bsold7 / 7).toLocaleString()}/day sold to buy orders</div>
       ${flipChart(o)}
       <div class="tpline fill" data-fill="${o.id}" data-profit="${o.profit}"></div>
       <div class="links"><button class="copy" data-copyname="${esc(o.name)}" title="Copy name for the TP search">⧉</button>
@@ -945,7 +990,7 @@
   }
   function paintOrders() {
     document.querySelectorAll('#tp-list [data-scard]').forEach((el) => {
-      const id = el.dataset.scard, o = ideaSeason[id] || ideaSteady[id]; if (o) el.innerHTML = cardInner(id, freshFill(o));
+      const id = el.dataset.scard, o = (el.dataset.skind !== 'flip' && ideaSeason[id]) || ideaSteady[id]; if (o) el.innerHTML = cardInner(id, freshFill(o), el.dataset.skind);
     });
     buildItems();
     const byId = new Map(ITEMS.map((it) => [it.id, it]));
@@ -994,6 +1039,16 @@
   document.addEventListener('toggle', (e) => {
     const d = e.target; if (!d.dataset || !d.dataset.okey) return;
     if (d.open) openCards.add(d.dataset.okey); else openCards.delete(d.dataset.okey);
+  }, true);
+  // ☆/★ on a card or a search hit: add or remove a favourite
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('#tp [data-fav]'); if (!b) return;
+    e.preventDefault(); e.stopPropagation();
+    const fav = favs(), id = b.dataset.fav;
+    if (fav[id]) { delete fav[id]; toast(`Removed "${b.dataset.name}" from favourites`); }
+    else { fav[id] = b.dataset.name; toast(`⭐ Added "${b.dataset.name}" to favourites`); }
+    if (S.tpFocus === +id && S.tpTab === 'fav' && !fav[id]) S.tpFocus = null;
+    store.save(); renderKeep();
   }, true);
   const flash = (el) => { if (!el) return; el.scrollIntoView({ block: 'start', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); };
   // idea card → its row; row → its idea card
@@ -1050,7 +1105,7 @@
     const f = S.tpFestSel || (S.tpFest ? [S.tpFest] : []), k = S.tpKindSel || (S.tpKind ? [S.tpKind] : []);
     S.tpTab = f.length === 1 ? f[0] : k.length === 1 ? k[0] : 'all';
   }
-  if (!['all', 'season', 'steady'].includes(S.tpTab)) { S.tpSub = S.tpTab; S.tpTab = 'season'; }
+  if (!['all', 'season', 'steady', 'fav'].includes(S.tpTab)) { S.tpSub = S.tpTab; S.tpTab = 'season'; }
   for (const k of ['tpKindSel', 'tpFestSel', 'tpKind', 'tpFest']) delete S[k];
   document.getElementById('tp').addEventListener('click', (e) => {
     const t = e.target.closest('[data-tptab]'), u = e.target.closest('[data-tpsub]'); if (!t && !u) return;

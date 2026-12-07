@@ -130,7 +130,14 @@ ul.events li.soon .cd { color: var(--accent); }
 .tchip { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: var(--panel-2); color: var(--text); border: 1px solid var(--line); }
 .tchip.on { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, var(--panel)); }
 .tchip.off { opacity: .45; }
-.tsym { display: inline-block; min-width: 1.4em; text-align: center; margin-right: 2px; }
+/* Lucide line icons (icons.js): sized and coloured like the text around them. */
+.i { width: 1.05em; height: 1.05em; vertical-align: -0.15em; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.tsym .i + .i { margin-left: 2px; }
+.tsym { display: inline-block; min-width: 1.4em; text-align: center; margin-right: 2px; color: var(--muted); }
+/* A festival / kind tag in front of an item name: small text instead of a picture. */
+.ftag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 3px; padding: 0 3px; vertical-align: 1px; }
+.fsub .ts { display: none; }
 
 /* trading post */
 .tp-intro { margin: 2px 0 8px; }
@@ -288,7 +295,7 @@ ul.events li.empty { display: block; }
 .tcard.big .sh { font-size: 11px; }
 .tcard.big .side .big { font-size: 17px; font-weight: 700; margin: 1px 0; }
 /* flip sides: where your own order sits. Never colour alone: the edge colour goes with an icon and words
-   (✓ yours, add at your price · ↓/↑ beat by 1c · ✋ over max), and the big number is the price to use. */
+   (✓ yours, add at your price · ↓/↑ beat by 1c · max: over max), and the big number is the price to use. */
 .tcard.big .side.lead, .tcard.big .side.beat, .tcard.big .side.stop { border-left: 3px solid; padding-left: 5px; }
 .tcard.big .side.lead { border-left-color: var(--good); }
 .tcard.big .side.beat { border-left-color: var(--accent); }
@@ -500,6 +507,7 @@ button.icon { padding: 4px 9px; min-width: 34px; }
 .seasontot .tl { width: auto; }
 @media (max-width: 520px) {
   .subtabs .tl, .ftabs .tl, .fsub .tl { display: none; }
+  .fsub .ts { display: inline; }
   .subtabs button { padding: 4px 9px; }
   .ftabs button { padding: 4px 10px; }
   .cards { gap: 5px; }

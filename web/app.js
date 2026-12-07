@@ -303,7 +303,7 @@ function paintAlertMode() {
     // show the remaining mute as its own option so the select reads correctly
     let o = sel.querySelector('option[data-muted]');
     if (!o) { o = document.createElement('option'); o.dataset.muted = '1'; o.value = ''; sel.prepend(o); }
-    o.textContent = `🔕 → ${fmtLocal(S.alertMuteUntil)}`; sel.value = '';
+    o.textContent = `Muted until ${fmtLocal(S.alertMuteUntil)}`; sel.value = '';
   } else sel.querySelector('option[data-muted]')?.remove();
   document.querySelector('.alert-lead-wrap').classList.toggle('dim', alertsMuted());
 }
@@ -329,13 +329,13 @@ const EXP = Object.fromEntries(EXPANSIONS.map(([c, s, col]) => [c, { short: s, c
 const expOf = (cat) => EXP[cat] || { short: cat || 'Other', col: '#8f8d86' };
 // what kind of thing a timer is: by event group, with a few named bosses inside map metas
 const TYPES = [
-  ['boss', '🐲', 'Bosses', 'World bosses and big named bosses'],
-  ['meta', '⚔️', 'Map metas', 'Map-wide meta events in expansion / Living World maps'],
-  ['world', '✦', 'World events', 'Ley-line anomalies, invasions, fractal incursions'],
-  ['instance', '🌀', 'Instances', 'Public instances: Convergences, Eye of the North strikes'],
-  ['pvp', '🏆', 'PvP', 'Automated PvP tournaments'],
-  ['festival', '🎉', 'Festivals', 'Festival activities (only during the festival)'],
-  ['cycle', '☀️', 'Day/night', 'Day and night cycle'],
+  ['boss', ic('boss'), 'Bosses', 'World bosses and big named bosses'],
+  ['meta', ic('meta'), 'Map metas', 'Map-wide meta events in expansion / Living World maps'],
+  ['world', ic('world'), 'World events', 'Ley-line anomalies, invasions, fractal incursions'],
+  ['instance', ic('instance'), 'Instances', 'Public instances: Convergences, Eye of the North strikes'],
+  ['pvp', ic('pvp'), 'PvP', 'Automated PvP tournaments'],
+  ['festival', ic('festival'), 'Festivals', 'Festival activities (only during the festival)'],
+  ['cycle', ic('cycle'), 'Day/night', 'Day and night cycle'],
 ];
 const TYPE = Object.fromEntries(TYPES.map(([k, sym, label, tip]) => [k, { sym, label, tip }]));
 const BOSS_SEGMENTS = /Chak Gerent|Night Bosses|Death-Branded Shatterer|Jade Maw|Icebrood Champions|Octovine/;
@@ -410,9 +410,9 @@ function liHTML(o, now, isNow) {
     : `<div class="cd" data-t="${o.s}" title="Starts in">${fmtCountdown(o.s - now)}</div>`;
   const sq = SQUAD_NAMES[o.name];
   const grp = isNow || !lead ? ''
-    : `<span class="grp ${now >= groupAt ? 'now' : ''}" title="Squads usually form about ${lead} min before${o.types.includes('pvp') ? '' : ` · LFG › Open World${sq ? `, squads often say “${esc(sq)}”` : ''}`}">👥${now >= groupAt ? '' : ' ' + fmtLocal(groupAt)}${sq ? ' ' + esc(sq) : ''}</span>`;
+    : `<span class="grp ${now >= groupAt ? 'now' : ''}" title="Squads usually form about ${lead} min before${o.types.includes('pvp') ? '' : ` · LFG › Open World${sq ? `, squads often say “${esc(sq)}”` : ''}`}">${ic('squad')}${now >= groupAt ? '' : ' ' + fmtLocal(groupAt)}${sq ? ' ' + esc(sq) : ''}</span>`;
   const wpn = o.wpChat ? (wpName(o.wpChat) || 'Waypoint') : '';
-  const wp = o.wpChat ? `<button class="wpbtn" data-chat="${esc(o.wpChat)}" title="${esc(wpn)}: copy ${esc(o.wpChat)}, paste in game chat and click it${o.wpBorrowed ? ' (waypoint for this map\'s meta)' : ''}">📍⧉</button>` : '';
+  const wp = o.wpChat ? `<button class="wpbtn" data-chat="${esc(o.wpChat)}" title="${esc(wpn)}: copy ${esc(o.wpChat)}, paste in game chat and click it${o.wpBorrowed ? ' (waypoint for this map\'s meta)' : ''}">${ic('wp')}⧉</button>` : '';
   const times = `<span class="tm" title="${isNow ? 'Started' : 'Starts'} ${fmtLocal(o.s)}, ends ${fmtLocal(o.e)} (${dur} min)">${fmtLocal(o.s)}–${fmtLocal(o.e)}</span>`;
   return `<li class="${isNow ? 'now' : ''} ${soon ? 'soon' : ''} ${starred ? 'starred' : ''}" style="--x:${x.col}">
     <button class="star ${starred ? 'on' : ''}" data-star="${esc(sk)}" title="Star: get an alert before it starts">${starred ? '★' : '☆'}</button>
@@ -909,7 +909,7 @@ function isDone(d) { const a = mAcct.ach[d.id]; return !!(a && a.done); }
 
 function renderMastery() {
   if (!mDefs || !mAcct) return;
-  $('#m-account').textContent = `👤 ${mAcct.name} · 🕑 ${fmtWhen(mAcct.at)}`;
+  $('#m-account').innerHTML = `${ic('you')} ${esc(mAcct.name)} · checked ${fmtWhen(mAcct.at)}`;
   $('#m-account').title = `${mAcct.name}: progress as of ${fmtWhen(mAcct.at)}`;
   const earnedAPI = {};
   if (mAcct.pts && mAcct.pts.totals) for (const t of mAcct.pts.totals) earnedAPI[t.region] = t;
@@ -926,7 +926,7 @@ function renderMastery() {
     return `<div class="region ${mSel === r ? 'sel' : ''}" data-region="${r}" title="${esc(label)}: ${done} of ${defs.length} earned${t ? `, ${t.spent} of ${t.earned} spent` : ''}">
       <div class="rh"><span class="rn">${esc(label)}</span><span class="rs">${done}/${defs.length}</span></div>
       <div class="bar"><i style="width:${(done / defs.length) * 100}%"></i></div>
-      <div class="rc">${done === defs.length ? '<span class="chip ok">✓</span>' : chip(mi, '🧭', 'insights to explore') + chip(md, '🐉', 'insights inside Dragon Response Missions') + chip(ma, '🏆', 'achievements')}</div></div>`;
+      <div class="rc">${done === defs.length ? '<span class="chip ok">✓</span>' : chip(mi, ic('mastery'), 'insights to explore') + chip(md, 'DRM', 'insights inside Dragon Response Missions') + chip(ma, ic('ach'), 'achievements')}</div></div>`;
   }).join('');
   document.querySelectorAll('.region').forEach((el) => el.addEventListener('click', () => {
     mSel = mSel === el.dataset.region ? null : el.dataset.region; S.mSel = mSel; store.save(); renderMastery();
@@ -954,7 +954,7 @@ function renderMastery() {
   });
   $('#m-list').innerHTML = keys.map((k) => {
     const [r, type, title] = k.split('|'), items = groups[k].sort((a, b) => a.name.localeCompare(b.name));
-    const head = type === '0' ? `🧭 ${title}` : type === '1' ? '🐉 DRM' : `🏆 ${title}`;
+    const head = type === '0' ? `${ic('mastery')} ${title}` : type === '1' ? 'DRM' : `${ic('ach')} ${title}`;
     const tip = type === '0' ? `Insights to explore in ${title}` : type === '1' ? 'Dragon Response Missions: only inside the mission' : `Achievements: ${title}`;
     return `<div class="group"><h3 title="${esc(regionName(r))} · ${esc(tip)}">${mSel ? '' : `<span class="muted">${esc(regionName(r))} ·</span> `}${esc(head)} <span class="n">${items.length}</span></h3>` +
       items.map((d) => d.insight ? insightHTML(d) : achHTML(d)).join('') + '</div>';
@@ -968,13 +968,13 @@ function kindOf(d) { return d.insight ? (d.drm ? 'drm' : 'insight') : 'ach'; }
 function insightHTML(d) {
   const spot = d.drm ? 'Dragon Response Mission: ' + d.map : d.name.replace(/^.*?\bInsight:\s*/, '');
   // waypoint button right next to the title: one click copies the chat link -> paste in GW2 chat, click it, teleport
-  const wpBtn = d.wp ? `<button class="wpchip" data-chat="${esc(d.wpLink)}" title="${esc(d.wp)}: copy ${esc(d.wpLink)}, paste into GW2 chat and click it to open the map there${d.wpNearest ? ` (≈ nearest waypoint${d.drm ? ' to the mission area' : ''}: the wiki names none)` : ''}">📍${d.wpNearest ? '≈' : ''} ${esc(d.wp)} ⧉</button>` : '';
+  const wpBtn = d.wp ? `<button class="wpchip" data-chat="${esc(d.wpLink)}" title="${esc(d.wp)}: copy ${esc(d.wpLink)}, paste into GW2 chat and click it to open the map there${d.wpNearest ? ` (≈ nearest waypoint${d.drm ? ' to the mission area' : ''}: the wiki names none)` : ''}">${ic('wp')}${d.wpNearest ? '≈' : ''} ${esc(d.wp)} ⧉</button>` : '';
   return `<div class="mp insight ${d.drm ? 'drm' : ''}"><div class="top"><span class="nm">${esc(spot)}${d.area ? ` <span class="muted">· ${esc(d.area)}</span>` : ''}</span>
-      <a class="wk" href="#" data-open="${esc(wikiURL(d.wiki || d.name))}" title="Wiki page">📖</a></div>
+      <a class="wk" href="#" data-open="${esc(wikiURL(d.wiki || d.name))}" title="Wiki page">${ic('wiki')}</a></div>
     ${wpBtn ? `<div class="wp">${wpBtn}</div>` : ''}
     <div class="ibody">${shotsHTML(d)}<div class="itext">
       ${(d.route || []).length ? routeHTML(d.route) : `<div class="req">${esc(d.req)}</div>`}
-      ${(d.notes || []).length ? `<div class="inotes" title="Notes">📝${routeHTML(d.notes)}</div>` : ''}</div></div></div>`;
+      ${(d.notes || []).length ? `<div class="inotes" title="Notes">${ic('notes')}${routeHTML(d.notes)}</div>` : ''}</div></div></div>`;
 }
 // v4 lists kept routes as plain strings; v5 as [depth, text]
 function routeHTML(lines) {
@@ -1005,8 +1005,8 @@ function achHTML(d) {
   const prog = a && a.max ? `${a.current || 0} / ${a.max}` : (d.max > 1 ? `0 / ${d.max}` : '');
   return `<div class="mp"><div class="top"><span class="nm">${esc(d.name)}</span>
     <span class="prog">${esc(prog)}</span>
-    <a class="wk" href="#" data-open="${esc(wikiURL(d.name))}" title="Where / how (wiki)">📖</a>
-    <a class="wk" href="#" data-open="${esc('https://gw2efficiency.com/account/achievements?filter.search=' + encodeURIComponent(d.name))}" title="gw2efficiency">📊</a></div>
+    <a class="wk" href="#" data-open="${esc(wikiURL(d.name))}" title="Where / how (wiki)">${ic('wiki')}</a>
+    <a class="wk" href="#" data-open="${esc('https://gw2efficiency.com/account/achievements?filter.search=' + encodeURIComponent(d.name))}" title="gw2efficiency">gw2eff</a></div>
     ${d.req ? `<div class="req">${esc(d.req)}</div>` : ''}</div>`;
 }
 
@@ -1030,10 +1030,10 @@ function updateBar(html) {
 function showUpdate(rel, state, err) {
   const notes = rel.url ? ` <a href="#" data-open="${esc(rel.url)}">What's new</a>` : '';
   const auto = BOOT.updatable ? ` <button class="link small" data-upd="toggle">${S.autoUpdate ? 'Turn off auto-install' : 'Install updates automatically'}</button>` : '';
-  if (state === 'installed') updateBar(`⬆️ <b>Updated to ${esc(rel.version)}</b>.${notes} <button data-upd="restart">Restart now</button>`);
-  else if (state === 'installing') updateBar(`⬆️ Installing ${esc(rel.version)}…`);
-  else if (!BOOT.updatable) updateBar(`⬆️ <b>${esc(rel.version)} is out</b> (you have ${esc(BOOT.version)}).${notes}${rel.url ? ` <a href="#" data-open="${esc(rel.url)}">Download</a>` : ''} <button class="link small" data-upd="later">Later</button>`);
-  else updateBar(`⬆️ <b>${esc(rel.version)} is out</b> (you have ${esc(BOOT.version)}).${notes} <button data-upd="install">Install</button> <button class="link small" data-upd="later">Later</button>${auto}`
+  if (state === 'installed') updateBar(`${ic('update')} <b>Updated to ${esc(rel.version)}</b>.${notes} <button data-upd="restart">Restart now</button>`);
+  else if (state === 'installing') updateBar(`${ic('update')} Installing ${esc(rel.version)}…`);
+  else if (!BOOT.updatable) updateBar(`${ic('update')} <b>${esc(rel.version)} is out</b> (you have ${esc(BOOT.version)}).${notes}${rel.url ? ` <a href="#" data-open="${esc(rel.url)}">Download</a>` : ''} <button class="link small" data-upd="later">Later</button>`);
+  else updateBar(`${ic('update')} <b>${esc(rel.version)} is out</b> (you have ${esc(BOOT.version)}).${notes} <button data-upd="install">Install</button> <button class="link small" data-upd="later">Later</button>${auto}`
     + (err ? `<div class="small bad">Couldn't install: ${esc(err)}</div>` : ''));
 }
 let lastRel = null;

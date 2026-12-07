@@ -540,3 +540,10 @@ button.icon { padding: 4px 9px; min-width: 34px; }
   box-shadow: 0 4px 16px rgba(0,0,0,.5); pointer-events: none; }
 body.touch [title] { -webkit-touch-callout: none; }
 body.touch .chip[title], body.touch .stat[title], body.touch dt[title] { cursor: help; }
+
+/* crafting item suggestions */
+#craft .toolbar { position: relative; }
+.sugg { position: absolute; top: 100%; left: 0; right: 0; max-width: 460px; z-index: 30; margin-top: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 6px 18px rgba(0,0,0,.45); max-height: 60vh; overflow-y: auto; }
+.sugg button { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 9px 10px; font-size: 14px; color: inherit; cursor: pointer; }
+.sugg button:last-child { border-bottom: 0; }
+.sugg button:hover, .sugg button:focus { background: rgba(255,255,255,.06); outline: none; }

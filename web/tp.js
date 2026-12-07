@@ -118,7 +118,6 @@
       });
       every.sort((x, y) => (y[4] + y[5]) - (x[4] + x[5]));
       D = { v: TP_VERSION, ts: Date.now(), dates, items, mid, bb, ss, all: every };
-      norm = new Map();
       memo = {};
       saveHistory();
       st('');
@@ -487,18 +486,29 @@
   }
 
   // Search: every word, any order, ignoring case, accents and punctuation ("celest legg" finds Celestial … Leggings).
-  let norm = new Map();
-  const fold = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
-  function words(q) { const f = fold(q); return f ? f.split(' ') : null; }
-  function hit(name, w) {
-    if (!w) return true;
-    let n = norm.get(name); if (n === undefined) { n = ' ' + fold(name); norm.set(name, n); }
-    return w.every((x) => n.includes(' ' + x) || (x.length > 2 && n.includes(x)));
-  }
+  const words = nameWords, hit = nameHit;
   // every live item: the full list when we have it, else the tracked ones (older caches)
   function universe() {
     return D.all || Object.entries(D.items).map(([id, it]) => [+id, ...it]);
   }
+  // [id, name, buy, sell, sold7, bought7] for every item on the Trading Post, busiest first
+  let allP = null;
+  function fetchAll() {
+    return allP || (allP = dwJSON(DW + '/v1/items/json?fields=id,name,buy_price,sell_price,7d_sell_sold,7d_buy_sold').then((live) => {
+      const every = [];
+      for (const i of live) if (i.name && (i.buy_price > 0 || i.sell_price > 0)) every.push([i.id, i.name, i.buy_price || 0, i.sell_price || 0, i['7d_sell_sold'] || 0, i['7d_buy_sold'] || 0]);
+      return every.sort((x, y) => (y[4] + y[5]) - (x[4] + x[5]));
+    }).catch((e) => { allP = null; throw e; }));
+  }
+  // shared with Crafting's item suggestions
+  window.tpAllItems = async () => {
+    if (D && D.all) return D.all;
+    if (!D) await loadData();
+    if (D && D.all) return D.all;
+    const all = await fetchAll();
+    if (D && !D.all) { D.all = all; saveHistory(); }
+    return all;
+  };
   function renderKeep() { const y = window.scrollY; render(); window.scrollTo(0, y); }
   let estimating = false;
   async function estimateThenRender(need) {
@@ -584,14 +594,16 @@
     paintOrders();
   }
   // While searching: every other item on the Trading Post that matches, to favourite or jump to.
+  let moreN = 40, moreQ = '';
   function searchMore(q, shown) {
-    const hits = [];
-    for (const r of universe()) { if (!shown.has(r[0]) && hit(r[1], q)) { hits.push(r); if (hits.length >= 40) break; } }
+    const key = q.join(' '); if (key !== moreQ) { moreQ = key; moreN = 40; }
+    const hits = []; let extra = 0;
+    for (const r of universe()) if (!shown.has(r[0]) && hit(r[1], q)) { if (hits.length < moreN) hits.push(r); else extra++; }
     if (!hits.length) return shown.size ? '' : '<p class="empty" title="No item on the Trading Post matches">∅</p>';
     const fav = favs(), where = (id) => fav[id] ? '' : ideaSeason[id] ? chip('ok', '📅', 'A seasonal idea: clear the search or switch tab to see it')
       : ideaSteady[id] ? chip('ok', '🔁', 'A steady flip: clear the search or switch tab to see it') : '';
-    return `<div class="favadd" title="Other items matching your search, busiest first"><div class="small muted">🔍 +${hits.length}${hits.length >= 40 ? '+' : ''}</div>${hits.map(([id, name, buy, sell, s7, b7]) => `<div class="far">${favBtn({ id, name })}
-      <span class="nm">${esc(name)}</span> <span class="muted">${buy ? coins(buy) : '–'}→${sell ? coins(sell) : '–'}</span>${buy && sell ? gapChip(sell / buy - 1) : ''}${chip(Math.min(s7, b7 || s7) < 50 ? 'warn' : '', `${Math.round(Math.min(s7, b7 || s7) / 7).toLocaleString()}/d`, 'Traded per day on the slower side')}${where(id)}</div>`).join('')}</div>`;
+    return `<div class="favadd" title="Other items matching your search, busiest first"><div class="small muted">🔍 +${hits.length + extra}</div>${hits.map(([id, name, buy, sell, s7, b7]) => `<div class="far">${favBtn({ id, name })}
+      <span class="nm">${esc(name)}</span> <span class="muted">${buy ? coins(buy) : '–'}→${sell ? coins(sell) : '–'}</span>${buy && sell ? gapChip(sell / buy - 1) : ''}${chip(Math.min(s7, b7 || s7) < 50 ? 'warn' : '', `${Math.round(Math.min(s7, b7 || s7) / 7).toLocaleString()}/d`, 'Traded per day on the slower side')}${where(id)}</div>`).join('')}${extra ? `<button class="ghost small" data-tpmore title="Show ${Math.min(extra, 100)} more of ${extra}">＋${Math.min(extra, 100)}</button>` : ''}${D.all ? '' : '<p class="small muted" title="Fetching every Trading Post item…">⏳</p>'}</div>`;
   }
   // A new favourite that isn't tracked yet: start tracking it and fetch its price history.
   async function track(id) {
@@ -1091,6 +1103,7 @@
     const d = e.target; if (!d.dataset || !d.dataset.okey) return;
     if (d.open) openCards.add(d.dataset.okey); else openCards.delete(d.dataset.okey);
   }, true);
+  document.addEventListener('click', (e) => { if (e.target.closest('#tp [data-tpmore]')) { moreN += 100; renderKeep(); } });
   // ☆/★ on a card or a search hit: add or remove a favourite
   document.addEventListener('click', (e) => {
     const b = e.target.closest('#tp [data-fav]'); if (!b) return;
@@ -1185,7 +1198,8 @@
     loadMyOrders();
     if (!D) { refresh(true); return; }
     render();
-    if (Date.now() - D.ts > 12 * 36e5 || D.dates.length < WEEKS) refresh(false);   // stale (prices + any new week), or an older cache with less history
+    if (Date.now() - D.ts > 12 * 36e5 || D.dates.length < WEEKS) refresh(false);
+    else if (!D.all) fetchAll().then((a) => { if (D && !D.all) { D.all = a; saveHistory(); if ($('#tp-search').value.trim()) renderKeep(); } }).catch(() => {});   // stale (prices + any new week), or an older cache with less history
   };
   if (S.tab === 'tp') document.querySelector('.tab[data-tab=tp]').click();
 })();

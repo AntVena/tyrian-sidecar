@@ -140,7 +140,8 @@
   </section>
   <section id="craft" class="panel">
     <div class="toolbar">
-      <input id="c-target" type="search" placeholder="⚒ Item (wiki name)…" title="Type an item's name as the wiki spells it, then press Enter">
+      <input id="c-target" type="search" autocomplete="off" placeholder="⚒ Item…" title="Type part of an item's name and pick a suggestion (📖 = wiki page), or type its wiki name and press Enter">
+      <div id="c-sugg" class="sugg hidden" role="listbox"></div>
       <button id="c-go" class="ghost icon" title="Show recipe">→</button>
       <label class="small" title="How many of the item to make">× <input id="c-qty" type="number" min="1" step="1" style="width:52px"></label>
       <button id="c-refresh" class="ghost icon" title="Count what you own again and fetch prices (Option-click also re-reads every recipe)">↻</button>

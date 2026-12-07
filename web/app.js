@@ -529,6 +529,16 @@ const DEFS_VERSION = 6;   // 5: full insight routes + wiki images · 6: route he
 const WIKI_API = 'https://wiki.guildwars2.com/api.php';
 
 // The wiki blocks cross-site browser requests, so in the app the native side fetches it.
+// Name search: every word, any order, ignoring case, accents and punctuation ("celest legg" finds Celestial … Leggings).
+const foldName = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+function nameWords(q) { const f = foldName(q); return f ? f.split(' ') : null; }
+const NAME_FOLD = new Map();
+function nameHit(name, w) {
+  if (!w) return true;
+  let n = NAME_FOLD.get(name); if (n === undefined) { n = ' ' + foldName(name); NAME_FOLD.set(name, n); }
+  return w.every((x) => n.includes(' ' + x) || (x.length > 2 && n.includes(x)));
+}
+
 async function wikiJSON(url) {
   if (hasNative) return JSON.parse(await nativeAsk({ cmd: 'fetch', url }));
   if (window.GW2C_TEST_PROXY) return getJSON(window.GW2C_TEST_PROXY + encodeURIComponent(url));

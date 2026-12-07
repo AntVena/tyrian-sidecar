@@ -326,8 +326,50 @@
     }
     else if (c && !c.classList.contains('done')) copyText(c.dataset.ccopy);
   });
-  $('#c-go').addEventListener('click', () => setTarget($('#c-target').value));
-  $('#c-target').addEventListener('keydown', (e) => { if (e.key === 'Enter') setTarget(e.target.value); });
+  // Suggestions while typing: Trading Post items (instant, any word order) and wiki page titles (account-bound gear too).
+  let sugT = null, sugN = 0;
+  const sugEl = $('#c-sugg');
+  const hideSug = () => { clearTimeout(sugT); sugN++; sugEl.classList.add('hidden'); sugEl.innerHTML = ''; };
+  async function suggest(q) {
+    const n = ++sugN, w = nameWords(q);
+    if (!w || q.trim().length < 2) { hideSug(); return; }
+    const show = (rows) => {
+      if (n !== sugN || document.activeElement !== $('#c-target')) return;
+      sugEl.innerHTML = rows.map((r) => r.id
+        ? `<button data-sid="${r.id}" data-sname="${esc(r.name)}" title="On the Trading Post">${esc(r.name)}</button>`
+        : `<button data-sname="${esc(r.name)}" title="Wiki page">📖 ${esc(r.name)}</button>`).join('');
+      sugEl.classList.toggle('hidden', !rows.length);
+    };
+    const local = [];
+    try { for (const r of await window.tpAllItems()) if (nameHit(r[1], w)) { local.push({ id: r[0], name: r[1] }); if (local.length >= 8) break; } } catch { /* no TP list: wiki only */ }
+    show(local);
+    try {
+      const j = await wikiJSON(WIKI_API + '?action=opensearch&format=json&origin=*&namespace=0&limit=8&search=' + encodeURIComponent(q.trim()));
+      const have = new Set(local.map((r) => foldName(r.name)));
+      show(local.concat((j[1] || []).filter((t) => !have.has(foldName(t))).slice(0, Math.max(3, 10 - local.length)).map((name) => ({ name }))));
+    } catch { /* offline: TP items only */ }
+  }
+  $('#c-target').addEventListener('input', (e) => { clearTimeout(sugT); const v = e.target.value; sugT = setTimeout(() => suggest(v), 200); });
+  $('#c-target').addEventListener('blur', () => setTimeout(hideSug, 200));
+  sugEl.addEventListener('mousedown', (e) => e.preventDefault());   // keep focus so the click lands
+  sugEl.addEventListener('click', async (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    $('#c-target').value = b.dataset.sname; hideSug(); $('#c-target').blur();
+    if (b.dataset.sid) { await loadR(); S.craftRoot = +b.dataset.sid; store.save(); refresh(false); }
+    else setTarget(b.dataset.sname);
+  });
+  $('#c-go').addEventListener('click', () => { hideSug(); setTarget($('#c-target').value); });
+  $('#c-target').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') hideSug();
+    if (e.key === 'ArrowDown' && sugEl.firstChild) { e.preventDefault(); sugEl.firstChild.focus(); }
+    if (e.key === 'Enter') { hideSug(); setTarget(e.target.value); }
+  });
+  sugEl.addEventListener('keydown', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (e.key === 'ArrowDown' && b.nextSibling) { e.preventDefault(); b.nextSibling.focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); (b.previousSibling || $('#c-target')).focus(); }
+    if (e.key === 'Escape') { hideSug(); $('#c-target').focus(); }
+  });
   $('#c-qty').value = S.craftQty;
   $('#c-qty').addEventListener('change', (e) => { S.craftQty = Math.max(1, +e.target.value || 1); store.save(); refresh(false); });
   $('#c-refresh').addEventListener('click', (e) => refresh(e.altKey));

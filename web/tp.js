@@ -78,8 +78,9 @@
     try {
       st('Fetching current prices…');
       const live = await dwJSON(DW + '/v1/items/json?fields=id,name,buy_price,sell_price,7d_sell_sold,7d_buy_sold');
-      const items = {}, fav = favs();
+      const items = {}, fav = favs(), every = [];
       for (const i of live) {
+        if (i.name && (i.buy_price > 0 || i.sell_price > 0)) every.push([i.id, i.name, i.buy_price || 0, i.sell_price || 0, i['7d_sell_sold'] || 0, i['7d_buy_sold'] || 0]);
         if ((((i['7d_sell_sold'] || 0) >= 50 || (i['7d_buy_sold'] || 0) >= 50) && (i.buy_price || 0) >= 20 && (i.sell_price || 0) > 0)
           || (fav[i.id] && i.buy_price > 0 && i.sell_price > 0))   // favourites stay tracked even when they go quiet
           items[i.id] = [i.name, i.buy_price, i.sell_price, i['7d_sell_sold'] || 0, i['7d_buy_sold'] || 0];
@@ -115,10 +116,15 @@
         }
         st(`Downloading price history (first time ~1 min)… ${Math.round((++done / missing.length) * 100)}%`);
       });
-      D = { v: TP_VERSION, ts: Date.now(), dates, items, mid, bb, ss };
+      every.sort((x, y) => (y[4] + y[5]) - (x[4] + x[5]));
+      D = { v: TP_VERSION, ts: Date.now(), dates, items, mid, bb, ss, all: every };
+      norm = new Map();
       memo = {};
       saveHistory();
       st('');
+      // favourites added since the last download have no past weeks yet
+      const bare = Object.keys(fav).filter((id) => items[id] && !mid[id].some(Boolean));
+      if (bare.length) history(bare);
       render();
     } catch (e) {
       st('Could not refresh prices: ' + e.message);
@@ -480,6 +486,19 @@
       : `<div class="planl" title="Your plan: buy ${p.qty.toLocaleString()} over ~${p.buyDays} days (~${per} a day)">📦 ${p.qty.toLocaleString()} · ${p.buyDays}d · 💰 ${bigCoins(sv(p.capital))} → <b class="pg">+${bigCoins(sv(p.profit))}</b>${part}</div>`;
   }
 
+  // Search: every word, any order, ignoring case, accents and punctuation ("celest legg" finds Celestial … Leggings).
+  let norm = new Map();
+  const fold = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  function words(q) { const f = fold(q); return f ? f.split(' ') : null; }
+  function hit(name, w) {
+    if (!w) return true;
+    let n = norm.get(name); if (n === undefined) { n = ' ' + fold(name); norm.set(name, n); }
+    return w.every((x) => n.includes(' ' + x) || (x.length > 2 && n.includes(x)));
+  }
+  // every live item: the full list when we have it, else the tracked ones (older caches)
+  function universe() {
+    return D.all || Object.entries(D.items).map(([id, it]) => [+id, ...it]);
+  }
   function renderKeep() { const y = window.scrollY; render(); window.scrollTo(0, y); }
   let estimating = false;
   async function estimateThenRender(need) {
@@ -498,7 +517,7 @@
   function render() {
     if (!D) return;
     const H = +S.tpHold;
-    const q = $('#tp-search').value.trim().toLowerCase(), regOnly = $('#tp-regular').checked;
+    const q = words($('#tp-search').value), regOnly = $('#tp-regular').checked;
     const all = analyse(H);
     const inSeason = new Set(all.map((o) => o.id));
     const allSteady = analyseSteady().filter((o) => !inSeason.has(o.id));
@@ -518,19 +537,20 @@
     ideaSeason = {}; for (const o of all) ideaSeason[o.id] = o;
     ideaSteady = {}; for (const o of allSteady) ideaSteady[o.id] = o;      // every seasonal item, whatever the filters
     for (const o of favList) if (tab === 'fav' || !ideaSteady[o.id]) ideaSteady[o.id] = o;   // a favourite always has a flip card
-    const list = seasonal.concat(steady).filter((o) => !q || o.name.toLowerCase().includes(q))
+    const list = seasonal.concat(steady).filter((o) => hit(o.name, q))
       .sort(SORTS[$('#tp-sort').value] || SORTS.roi);
     const sortBy = $('#tp-sort').value;
     $('#tp').classList.toggle('plan-mode', sortBy === 'plan');
     list.forEach((o) => { delete o.plan; });
     let planHead = '';
-    if (sortBy === 'plan' && !(tab === 'fav' && !list.length)) {
+    if (sortBy === 'plan' && list.length) {
       // order sizes for the best ~100 by return, then spread the budget over them
       const need = list.slice(0, 100).filter((o) => !freshFill(o) && !(FILL[o.id] && FILL[o.id].none && Date.now() - FILL[o.id].ts < FILL_TTL));
       if (need.length) estimateThenRender(need);
       const P = makePlan(list.slice(0, 100));
       // favourites stay on screen even when the plan leaves them out: planned ones first
-      const rest = tab === 'fav' ? list.filter((o) => !P.rows.includes(o)) : [];
+      // …and so does everything a search finds
+      const rest = tab === 'fav' || q ? list.filter((o) => !P.rows.includes(o)) : [];
       list.length = 0; list.push(...P.rows, ...rest);
       const g = (c) => bigCoins(sv(c));
       const pq = P.rows.reduce((t, o) => t + (o.plan.steady ? 0 : o.plan.qty), 0), pi = P.rows.reduce((t, o) => t + (o.plan.steady ? 0 : o.plan.capital), 0);
@@ -552,30 +572,50 @@
     const asOf = new Date(D.ts);
     const focus = list.find((o) => o.id === S.tpFocus) || null;
     shownIds = new Set(list.map((o) => o.id));
-    $('#tp-list').innerHTML = festHead(sub) + (tab === 'fav' ? favHead(q, favIds) : '') + planHead + `<p class="small muted listhead" title="Showing ${list.length} of ${total} items · prices as of ${fmtWhen(D.ts)}">${list.length}/${total} · 🕑 ${fmtWhen(D.ts)}${Date.now() - D.ts > 12 * 36e5 ? ' <span class="chip bad" title="Prices are old: press ↻">⚠ old</span>' : ''}</p>` + (focus && focus.kind !== 'steady' ? `<p class="tp-legend" title="Same calendar weeks stacked, each year scaled to its own price on today's date">📈<i style="color:#f4f2ec"></i>now<i style="color:var(--accent)"></i>−1y<i style="color:#7f8aa3;border-top-style:dashed"></i>−2y · <span class="when-buy">▮ 🛒</span> <span class="when-sell">▮ 🏷</span></p>` : '') +
+    $('#tp-list').innerHTML = festHead(sub) + (tab === 'fav' && !favIds.length && !q ? '<p class="empty" title="Search an item name, or tap ☆ on any idea card">☆ → 🔍</p>' : '') + planHead + `<p class="small muted listhead" title="Showing ${list.length} of ${total} items · prices as of ${fmtWhen(D.ts)}">${list.length}/${total} · 🕑 ${fmtWhen(D.ts)}${Date.now() - D.ts > 12 * 36e5 ? ' <span class="chip bad" title="Prices are old: press ↻">⚠ old</span>' : ''}</p>` + (focus && focus.kind !== 'steady' ? `<p class="tp-legend" title="Same calendar weeks stacked, each year scaled to its own price on today's date">📈<i style="color:#f4f2ec"></i>now<i style="color:var(--accent)"></i>−1y<i style="color:#7f8aa3;border-top-style:dashed"></i>−2y · <span class="when-buy">▮ 🛒</span> <span class="when-sell">▮ 🏷</span></p>` : '') +
       (focus ? `<div class="focus"><div class="focus-h" title="Details: click any card to show it here">📌 <button class="link" id="tp-unfocus" title="Close">✕</button></div>${rowHTML(focus, H)}</div>` : '')
       + '<div id="tp-totals" class="seasontot small"></div>'
       + (list.length ? `<div class="cards">${list.map((o) => (o.kind === 'steady' ? flipCardHTML(o, focus) : bigCardHTML(o, focus))).join('')}</div>`
-        : tab === 'fav' && !favIds.length ? '' : '<p class="empty" title="Nothing matches">∅</p>');
+        : (tab === 'fav' && !favIds.length) || q ? '' : '<p class="empty" title="Nothing matches">∅</p>')
+      + (q ? searchMore(q, shownIds) : '');
     document.querySelectorAll('#tp-list [data-fill]').forEach((el) => { if (!showFill(el)) fillObserver.observe(el); });
     shownSeason = list.filter((o) => o.kind !== 'steady');
     paintTotals();
     paintOrders();
   }
-  // Favourites tab: how to add one, and (while searching) traded items to add.
-  function favHead(q, favIds) {
-    let html = '';
-    if (q) {
-      const fav = favs(), vol = (it) => Math.min(it[3], it[4] || it[3]);
-      const hits = Object.entries(D.items).filter(([id, it]) => !fav[id] && it[0].toLowerCase().includes(q))
-        .sort((x, y) => vol(y[1]) - vol(x[1])).slice(0, 8);
-      html += hits.length
-        ? `<div class="favadd">${hits.map(([id, [name, buy, sell, s7, b7]]) => `<div class="far">${favBtn({ id: +id, name })}
-            <span class="nm">${esc(name)}</span> <span class="muted">${coins(buy)}→${coins(sell)}</span>${gapChip(sell / buy - 1)}${chip('', `${Math.round(Math.min(s7, b7 || s7) / 7).toLocaleString()}/d`, 'Traded per day on the slower side')}</div>`).join('')}</div>`
-        : `<p class="small muted" title="Only items that trade 50+ a week (and cost 20c+) are tracked">∅</p>`;
-    }
-    if (!favIds.length && !q) html += '<p class="empty" title="Search an item name, or tap ☆ on any idea card">☆ → 🔍</p>';
-    return html;
+  // While searching: every other item on the Trading Post that matches, to favourite or jump to.
+  function searchMore(q, shown) {
+    const hits = [];
+    for (const r of universe()) { if (!shown.has(r[0]) && hit(r[1], q)) { hits.push(r); if (hits.length >= 40) break; } }
+    if (!hits.length) return shown.size ? '' : '<p class="empty" title="No item on the Trading Post matches">∅</p>';
+    const fav = favs(), where = (id) => fav[id] ? '' : ideaSeason[id] ? chip('ok', '📅', 'A seasonal idea: clear the search or switch tab to see it')
+      : ideaSteady[id] ? chip('ok', '🔁', 'A steady flip: clear the search or switch tab to see it') : '';
+    return `<div class="favadd" title="Other items matching your search, busiest first"><div class="small muted">🔍 +${hits.length}${hits.length >= 40 ? '+' : ''}</div>${hits.map(([id, name, buy, sell, s7, b7]) => `<div class="far">${favBtn({ id, name })}
+      <span class="nm">${esc(name)}</span> <span class="muted">${buy ? coins(buy) : '–'}→${sell ? coins(sell) : '–'}</span>${buy && sell ? gapChip(sell / buy - 1) : ''}${chip(Math.min(s7, b7 || s7) < 50 ? 'warn' : '', `${Math.round(Math.min(s7, b7 || s7) / 7).toLocaleString()}/d`, 'Traded per day on the slower side')}${where(id)}</div>`).join('')}</div>`;
+  }
+  // A new favourite that isn't tracked yet: start tracking it and fetch its price history.
+  async function track(id) {
+    if (!D || D.items[id]) return;
+    const r = (D.all || []).find((x) => x[0] === +id); if (!r || !(r[2] > 0 && r[3] > 0)) return;
+    D.items[id] = r.slice(1);
+    D.mid[id] = new Array(D.dates.length).fill(0); D.bb[id] = new Array(RECENT).fill(0); D.ss[id] = new Array(RECENT).fill(0);
+    await history([id]);
+  }
+  async function history(ids) {
+    const col = {}; D.dates.forEach((d, j) => { col[d] = j; });
+    const end = new Date(Date.parse(D.dates[0]) + DAY).toISOString().slice(0, 10), start = D.dates[D.dates.length - 1];
+    await pool(ids, 3, async (id) => {
+      try {
+        const rows = await dwJSON(`${DW}/v2/history/json?itemID=${id}&start=${start}&end=${end}&fields=date,buy_price_avg,sell_price_avg`);
+        for (const r of rows || []) {
+          const j = col[String(r.date || '').slice(0, 10)], b = r.buy_price_avg || 0, s = r.sell_price_avg || 0;
+          if (j === undefined || !b || !s || !D.mid[id]) continue;
+          D.mid[id][j] = Math.round((b + s) / 2);
+          if (j < RECENT) { D.bb[id][j] = Math.round(b); D.ss[id][j] = Math.round(s); }
+        }
+      } catch { /* no history for it: the card shows 📅 until it trades */ }
+    });
+    memo = {}; saveHistory(); renderKeep();
   }
   // Running totals over the seasonal ideas on screen: what goes in, average per item, what comes out.
   let shownSeason = [];
@@ -1057,7 +1097,7 @@
     e.preventDefault(); e.stopPropagation();
     const fav = favs(), id = b.dataset.fav;
     if (fav[id]) { delete fav[id]; toast(`Removed "${b.dataset.name}" from favourites`); }
-    else { fav[id] = b.dataset.name; toast(`⭐ Added "${b.dataset.name}" to favourites`); }
+    else { fav[id] = b.dataset.name; toast(`⭐ Added "${b.dataset.name}" to favourites`); track(id); }
     if (S.tpFocus === +id && S.tpTab === 'fav' && !fav[id]) S.tpFocus = null;
     store.save(); renderKeep();
   }, true);
@@ -1101,7 +1141,9 @@
   $('#tp-hold').addEventListener('change', (e) => { S.tpHold = +e.target.value; store.save(); render(); });
   $('#tp-regular').addEventListener('change', (e) => { S.tpRegular = e.target.checked; store.save(); render(); });
   remember('#tp-search', 'tpSearch');
-  $('#tp-search').addEventListener('input', render);
+  let searchT = null;
+  $('#tp-search').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(render, 180); });
+  $('#tp-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(searchT); render(); e.target.blur(); } });
   $('#tp-sort').value = S.tpSort || 'plan';
   S.tpBudget = S.tpBudget || 300; S.tpChecks = S.tpChecks || 2;
   $('#tp-budget').value = S.tpBudget; $('#tp-checks').value = String(S.tpChecks);

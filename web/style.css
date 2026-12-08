@@ -555,3 +555,16 @@ body.touch .chip[title], body.touch .stat[title], body.touch dt[title] { cursor:
 .sugg button { display: block; width: 100%; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 9px 10px; font-size: 14px; color: inherit; cursor: pointer; }
 .sugg button:last-child { border-bottom: 0; }
 .sugg button:hover, .sugg button:focus { background: rgba(255,255,255,.06); outline: none; }
+
+/* crafting: the recipe's name with ☆ and its ways to make it; favourite recipes under the search box */
+.chead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 2px 0 8px; }
+.chead .favbtn { padding: 0; font-size: 16px; }
+.cvars { display: flex; flex-wrap: wrap; gap: 4px; }
+.cvars button { font-size: 12px; padding: 2px 8px; background: transparent; border: 1px solid var(--line); color: var(--muted); }
+.cvars button.on { color: var(--accent); border-color: var(--accent); }
+.cfavs { display: flex; flex-wrap: wrap; gap: 4px; margin: -2px 0 8px; }
+.cfav { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; border: 1px solid var(--line); border-radius: 12px; padding: 1px 4px 1px 8px; }
+.cfav.on { border-color: var(--accent); }
+.cfav .link { text-decoration: none; color: inherit; }
+.cfav .rm { color: var(--muted); padding: 0 3px; }
+.sugg .v { color: var(--muted); font-size: 12px; }

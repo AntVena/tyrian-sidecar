@@ -132,7 +132,7 @@
 
   // What the account owns, by item id ('c<id>' for wallet currencies).
   async function loadOwned() {
-    if (!S.apiKey) return { held: {}, note: '🔑 → 🧭 Mastery: add a key to count what you own' };
+    if (!S.apiKey) return { held: {}, note: 'No API key: add one in the Mastery tab to count what you own' };
     const k = encodeURIComponent(S.apiKey), held = {}, add = (id, n) => { if (id && n) held[id] = (held[id] || 0) + n; };
     const tok = await getJSON(`${API}/tokeninfo?access_token=${k}`);
     const p = tok.permissions || [];
@@ -149,7 +149,7 @@
       for (const eq of c.equipment || []) if (eq) add(eq.id, 1);
     }
     for (const w of wallet || []) add('c' + w.id, w.value);
-    return { held, note: miss.length ? `🔑 ✗ ${miss.join(', ')}: some of what you own isn't counted` : '' };
+    return { held, note: miss.length ? `Key lacks ${miss.join(', ')}: some of what you own isn't counted` : '' };
   }
   async function loadPrices(keys) {
     const ids = keys.filter((k) => !isCur(k) && R.items[k] && !R.items[k].b && !(k in PRICE));
@@ -201,15 +201,15 @@
     const name = esc(nm(n.id));
     return `<td class="ing" data-ccopy="${name}" title="Click to copy the name for the TP search"><div class="crow"><span class="cname">${name}</span>${bar(n.have, n.need)}</div></td>`;
   }
-  // How a step is made, as symbols: ✓ ready · 🔮 forge / 🏪 vendor / 🔨 discipline · ×N per craft · 🔄 other recipe
+  // How a step is made, as icons: ✓ ready · forge / vendor / hammer + discipline · ×N per craft · shuffle = other recipe
   function howHTML(n) {
     const r = n.r, forge = r.src === 'Mystic Forge', vendor = r.src === 'Vendor exchange';
     // Forge promotions (e.g. planks from logs) aren't real alternatives to a crafting recipe.
     const alts = (R.rec[n.id] || []).filter((x) => (x.src === 'Mystic Forge') === forge).length;
     const disc = r.src.match(/^(.*?)\s*(\d+)$/), parts = disc ? disc[1].split(' / ') : [];
-    const where = forge ? '🔮' : vendor ? '🏪' : `🔨 ${parts.length > 1 ? `${esc(parts[0])} +${parts.length - 1}` : esc(disc ? disc[1] : r.src)}${disc ? ' · ' + disc[2] : ''}`;
-    return `${n.ready ? '<span class="cready" title="Ready to make: every input on hand">⚒✓</span> ' : ''}<span title="${esc(forge ? 'Mystic Forge' : vendor ? 'Vendor exchange' : 'Craft: ' + r.src)}">${where}</span>`
-      + `${r.out > 1 ? ` <span title="Makes ${r.out} each time">×${r.out}</span>` : ''}${alts > 1 ? ` <button class="link calt" data-calt="${n.id}" title="${alts} ways to make this: show another recipe">🔄</button>` : ''}`;
+    const where = forge ? ic('forge') : vendor ? ic('vendor') : `${ic('craft')} ${parts.length > 1 ? `${esc(parts[0])} +${parts.length - 1}` : esc(disc ? disc[1] : r.src)}${disc ? ' · ' + disc[2] : ''}`;
+    return `${n.ready ? '<span class="cready" title="Ready to make: every input on hand">' + ic('craft') + '✓</span> ' : ''}<span title="${esc(forge ? 'Mystic Forge' : vendor ? 'Vendor exchange' : 'Craft: ' + r.src)}">${where}</span>`
+      + `${r.out > 1 ? ` <span title="Makes ${r.out} each time">×${r.out}</span>` : ''}${alts > 1 ? ` <button class="link calt" data-calt="${n.id}" title="${alts} ways to make this: show another recipe">${ic('alt')}</button>` : ''}`;
   }
   function stepCell(n) {
     // Same shape as a material row: name, then have / need with a bar, then how it's made.
@@ -268,11 +268,11 @@
     buy.sort((a, b) => price(b.id).sell * b.n - price(a.id).sell * a.n);
     const now = buy.reduce((a, x) => a + price(x.id).sell * x.n, 0), ord = buy.reduce((a, x) => a + (price(x.id).buy + 1) * x.n, 0);
     const li = (x, extra) => `<li>${icon(x.id)}<span class="cs-n"><b>${num(x.n)}</b> ${esc(nm(x.id))}</span>${extra}</li>`;
-    return `<details class="cfold" data-fold="craftMissOpen"${S.craftMissOpen ? ' open' : ''}><summary title="Missing: ${buy.length} to buy on the TP (${esc(coins(now).replace(/<[^>]+>/g, ''))}), ${earn.length} to earn or collect">${buy.length ? `🛒 ${buy.length} · ${coins(now)}` : ''}${buy.length && earn.length ? ' · ' : ''}${earn.length ? `🎯 ${earn.length}` : ''}</summary>
-      ${buy.length ? `<h3 title="Buy on the TP: ${esc(coins(now).replace(/<[^>]+>/g, ''))} now, ~${esc(coins(ord).replace(/<[^>]+>/g, ''))} with buy orders">🛒 TP <span class="muted small">${coins(now)} · 📋 ~${coins(ord)}</span></h3>
+    return `<details class="cfold" data-fold="craftMissOpen"${S.craftMissOpen ? ' open' : ''}><summary title="Missing: ${buy.length} to buy on the TP (${esc(coins(now).replace(/<[^>]+>/g, ''))}), ${earn.length} to earn or collect">${buy.length ? `${ic('buy')} ${buy.length} · ${coins(now)}` : ''}${buy.length && earn.length ? ' · ' : ''}${earn.length ? `earn ${earn.length}` : ''}</summary>
+      ${buy.length ? `<h3 title="Buy on the TP: ${esc(coins(now).replace(/<[^>]+>/g, ''))} now, ~${esc(coins(ord).replace(/<[^>]+>/g, ''))} with buy orders">${ic('buy')} TP <span class="muted small">${coins(now)} · orders ~${coins(ord)}</span></h3>
         <ul>${buy.map((x) => li(x, `<span class="small">${coins(price(x.id).sell * x.n)}</span>`)).join('')}</ul>` : ''}
-      ${earn.length ? `<h3 title="Earn or collect: not sold on the TP">🎯</h3>
-        <ul>${earn.map((x) => li(x, `<a href="#" class="small wk" data-open="${esc(wikiURL(nm(x.id)))}" title="How to get it (wiki)">📖</a>`)).join('')}</ul>` : ''}
+      ${earn.length ? `<h3 title="Earn or collect: not sold on the TP">Earn or collect</h3>
+        <ul>${earn.map((x) => li(x, `<a href="#" class="small wk" data-open="${esc(wikiURL(nm(x.id)))}" title="How to get it (wiki)">${ic('wiki')}</a>`)).join('')}</ul>` : ''}
     </details>`;
   }
 
@@ -337,7 +337,7 @@
       if (n !== sugN || document.activeElement !== $('#c-target')) return;
       sugEl.innerHTML = rows.map((r) => r.id
         ? `<button data-sid="${r.id}" data-sname="${esc(r.name)}" title="On the Trading Post">${esc(r.name)}</button>`
-        : `<button data-sname="${esc(r.name)}" title="Wiki page">📖 ${esc(r.name)}</button>`).join('');
+        : `<button data-sname="${esc(r.name)}" title="Wiki page">${ic('wiki')} ${esc(r.name)}</button>`).join('');
       sugEl.classList.toggle('hidden', !rows.length);
     };
     const local = [];

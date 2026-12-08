@@ -16,6 +16,7 @@
   S.craftRoot = S.craftRoot || EXORDIUM;
   S.craftQty = S.craftQty || 1;
   S.craftAlt = S.craftAlt || {};   // item id -> which recipe to use when there are several
+  S.craftFavs = S.craftFavs || []; // [{id, name, alt, v}]: favourite recipes, v = which way to make it (e.g. Gift of Maguuma Mastery)
   let R = null;                    // {v, items:{key:{n,i,b,cur}}, rec:{key:[{src,out,ins:[{id,n}]}]}, wiki:{name:key|0}}
   let OWN = null, PRICE = {}, busy = false;
   const box = $('#craft-body'), st = (m) => { $('#c-status').textContent = m || ''; };
@@ -205,11 +206,11 @@
   function howHTML(n) {
     const r = n.r, forge = r.src === 'Mystic Forge', vendor = r.src === 'Vendor exchange';
     // Forge promotions (e.g. planks from logs) aren't real alternatives to a crafting recipe.
-    const alts = (R.rec[n.id] || []).filter((x) => (x.src === 'Mystic Forge') === forge).length;
+    const alts = (R.rec[n.id] || []).filter((x) => (x.src === 'Mystic Forge') === forge).length;   // the finished item's are named in rootHead instead
     const disc = r.src.match(/^(.*?)\s*(\d+)$/), parts = disc ? disc[1].split(' / ') : [];
     const where = forge ? ic('forge') : vendor ? ic('vendor') : `${ic('craft')} ${parts.length > 1 ? `${esc(parts[0])} +${parts.length - 1}` : esc(disc ? disc[1] : r.src)}${disc ? ' · ' + disc[2] : ''}`;
     return `${n.ready ? '<span class="cready" title="Ready to make: every input on hand">' + ic('craft') + '✓</span> ' : ''}<span title="${esc(forge ? 'Mystic Forge' : vendor ? 'Vendor exchange' : 'Craft: ' + r.src)}">${where}</span>`
-      + `${r.out > 1 ? ` <span title="Makes ${r.out} each time">×${r.out}</span>` : ''}${alts > 1 ? ` <button class="link calt" data-calt="${n.id}" title="${alts} ways to make this: show another recipe">${ic('alt')}</button>` : ''}`;
+      + `${r.out > 1 ? ` <span title="Makes ${r.out} each time">×${r.out}</span>` : ''}${alts > 1 && n.id !== S.craftRoot ? ` <button class="link calt" data-calt="${n.id}" title="${alts} ways to make this: show another recipe">${ic('alt')}</button>` : ''}`;
   }
   function stepCell(n) {
     // Same shape as a material row: name, then have / need with a bar, then how it's made.
@@ -277,13 +278,40 @@
   }
 
   const narrow = matchMedia('(max-width: 600px)');
+  // What tells one of an item's recipes apart from the others: the inputs only some recipes use
+  // (Exordium: Gift of Maguuma Mastery or Gift of Desert Mastery). nameOf(ingredient) -> its name.
+  function variantLabels(rs, nameOf) {
+    return rs.map((r, i) => {
+      const own = r.ins.filter((x) => rs.some((o) => o !== r && !o.ins.some((y) => y.id === x.id)));
+      return own.map(nameOf).join(' + ') || `recipe ${i + 1}`;
+    });
+  }
+  const inName = (x) => (R.items[x.id] && R.items[x.id].n) || NAMES[x.id] || String(x.id).replace(/^w:/, '');
+  const srcIcon = (r) => (r.src === 'Mystic Forge' ? ic('forge') : r.src === 'Vendor exchange' ? ic('vendor') : ic('craft'));
+  const favOf = (id) => S.craftFavs.find((f) => f.id === id);
+  // Above the recipe: ☆ to favourite it, and when there are several ways to make it, each one by name.
+  function rootHead(root) {
+    const rs = R.rec[root.id] || [], cur = pick(root.id), labels = variantLabels(rs, inName), fav = favOf(root.id);
+    const vars = rs.length > 1 ? `<span class="cvars">${rs.map((r, i) => `<button class="${r === cur ? 'on' : ''}" data-cvar="${i}" title="${esc(r.src)}: ${esc(r.ins.map((x) => `${x.n} ${inName(x)}`).join(', '))}">${srcIcon(r)} ${esc(labels[i])}</button>`).join('')}</span>` : '';
+    return `<div class="chead"><button class="favbtn ${fav ? 'on' : ''}" data-cfav title="${fav ? 'Remove from favourite recipes' : 'Add to favourite recipes'}">${fav ? '★' : '☆'}</button>`
+      + `<b>${esc(nm(root.id))}</b>${vars}</div>`;
+  }
+  // Favourite recipes, as a row of chips under the search box.
+  function renderFavs() {
+    const el = $('#c-favs');
+    el.innerHTML = S.craftFavs.map((f) => `<span class="cfav ${f.id === S.craftRoot ? 'on' : ''}"><button class="link" data-cfavgo="${f.id}" title="Show this recipe">★ ${esc(f.name)}${f.v ? ` <span class="muted">· ${esc(f.v)}</span>` : ''}</button>`
+      + `<button class="link rm" data-cfavrm="${f.id}" title="Remove from favourites">✕</button></span>`).join('');
+    el.classList.toggle('hidden', !S.craftFavs.length);
+  }
+
   function render() {
     if (!R) return;
+    renderFavs();
     const root = build(S.craftRoot, S.craftQty);
-    box.innerHTML = root.rem === 0
+    box.innerHTML = rootHead(root) + (root.rem === 0
       ? `<p class="cdone" title="You have it: nothing left to craft">✓ ${esc(nm(root.id))}${root.need > 1 ? ` ×${root.need}` : ''}</p>`
       : !root.kids.length ? `<p class="muted" title="No recipe on the wiki">∅ ${esc(nm(root.id))}</p>`
-      : `<div class="cfolds">${missingHTML(root)}${onHandHTML(root)}</div>` + (narrow.matches ? treeHTML(root) : tableHTML(root));
+      : `<div class="cfolds">${missingHTML(root)}${onHandHTML(root)}</div>` + (narrow.matches ? treeHTML(root) : tableHTML(root)));
     for (const d of box.querySelectorAll('[data-fold]')) d.addEventListener('toggle', () => { S[d.dataset.fold] = d.open; store.save(); });
     st(OWN ? OWN.note : '');
   }
@@ -318,7 +346,23 @@
 
   $('#craft').addEventListener('click', (e) => {
     const a = e.target.closest('[data-calt]'), c = e.target.closest('[data-ccopy]');
-    if (a) {   // next recipe of the same kind (crafting or forge)
+    const v = e.target.closest('[data-cvar]'), fv = e.target.closest('[data-cfav]');
+    const go = e.target.closest('[data-cfavgo]'), rm = e.target.closest('[data-cfavrm]');
+    if (v) {   // pick one of the finished item's recipes by name
+      const id = S.craftRoot, i = +v.dataset.cvar, f = favOf(id);
+      S.craftAlt[id] = i;
+      if (f) f.v = variantLabels(R.rec[id], inName)[i];
+      store.save(); refresh(false);
+    } else if (fv) {
+      const id = S.craftRoot, f = favOf(id), rs = R.rec[id] || [];
+      if (f) S.craftFavs = S.craftFavs.filter((x) => x !== f);
+      else S.craftFavs.push({ id, name: nm(id), v: rs.length > 1 ? variantLabels(rs, inName)[rs.indexOf(pick(id))] : '' });
+      store.save(); render();
+    } else if (go) {
+      S.craftRoot = +go.dataset.cfavgo; $('#c-target').value = ''; store.save(); refresh(false);
+    } else if (rm) {
+      S.craftFavs = S.craftFavs.filter((x) => x.id !== +rm.dataset.cfavrm); store.save(); render();
+    } else if (a) {   // next recipe of the same kind (crafting or forge)
       const id = a.dataset.calt, rs = R.rec[id], cur = pick(id), forge = (x) => x.src === 'Mystic Forge';
       let i = rs.indexOf(cur);
       do i = (i + 1) % rs.length; while (forge(rs[i]) !== forge(cur));
@@ -326,7 +370,37 @@
     }
     else if (c && !c.classList.contains('done')) copyText(c.dataset.ccopy);
   });
-  // Suggestions while typing: Trading Post items (instant, any word order) and wiki page titles (account-bound gear too).
+  // Wiki page titles -> only items with a recipe (skins, minis and unlock items have none), one row per
+  // way to make it when there are a few (Exordium: Maguuma or Desert), in the same order as R.rec.
+  async function craftable(titles) {
+    const ask = async (q) => { const j = await wikiJSON(WIKI_API + '?action=ask&format=json&origin=*&query=' + encodeURIComponent(q)); return (j.query && j.query.results) || {}; };
+    const idOf = {};
+    for (const [t, v] of Object.entries(await ask(`[[${titles.join('||')}]]|?Has context|?Has game id|limit=50`))) {
+      const p = v.printouts, id = (p['Has game id'] || [])[0];
+      if (id && (p['Has context'] || []).includes('Item')) idOf[t] = id;
+    }
+    const ids = Object.values(idOf);
+    if (!ids.length) return [];
+    const by = {};
+    const q = `[[Has context::Recipe]][[Has output game id::${ids.join('||')}]]|?Has output game id|?Has recipe source|?Has ingredient with id|limit=200`;
+    for (const [key, v] of Object.entries(await ask(q))) {
+      const p = v.printouts, id = (p['Has output game id'] || [])[0];
+      const ins = (p['Has ingredient with id'] || []).map((x) => {
+        const f = (k) => x[k] && x[k].item[0], name = f('Has ingredient name');
+        return { id: f('Has ingredient id') || 'w:' + (name ? name.fulltext : '?'), name: name ? name.fulltext : '?' };
+      });
+      (by[id] = by[id] || []).push({ forge: /mystic forge/i.test((p['Has recipe source'] || [])[0] || ''), at: +(key.match(/(\d+)$/) || [0, 0])[1], ins });
+    }
+    const rows = [];
+    for (const t of titles) {
+      const id = idOf[t], rs = (by[id] || []).sort((x, y) => x.forge - y.forge || x.at - y.at);
+      if (!rs.length) continue;
+      if (rs.length > 1 && rs.length <= 4) variantLabels(rs, (x) => x.name).forEach((v, i) => rows.push({ name: t, wid: id, alt: i, v }));
+      else rows.push({ name: t, wid: id });
+    }
+    return rows;
+  }
+  // Suggestions while typing: Trading Post items (instant, any word order) and wiki items that have a recipe (account-bound gear too).
   let sugT = null, sugN = 0;
   const sugEl = $('#c-sugg');
   const hideSug = () => { clearTimeout(sugT); sugN++; sugEl.classList.add('hidden'); sugEl.innerHTML = ''; };
@@ -337,16 +411,19 @@
       if (n !== sugN || document.activeElement !== $('#c-target')) return;
       sugEl.innerHTML = rows.map((r) => r.id
         ? `<button data-sid="${r.id}" data-sname="${esc(r.name)}" title="On the Trading Post">${esc(r.name)}</button>`
-        : `<button data-sname="${esc(r.name)}" title="Wiki page">${ic('wiki')} ${esc(r.name)}</button>`).join('');
+        : `<button data-sname="${esc(r.name)}" data-wid="${r.wid}"${r.alt != null ? ` data-alt="${r.alt}"` : ''} title="From the wiki${r.v ? `: made with ${esc(r.v)}` : ''}">${ic('wiki')} ${esc(r.name)}${r.v ? ` <span class="v">· ${esc(r.v)}</span>` : ''}</button>`).join('');
       sugEl.classList.toggle('hidden', !rows.length);
     };
     const local = [];
     try { for (const r of await window.tpAllItems()) if (nameHit(r[1], w)) { local.push({ id: r[0], name: r[1] }); if (local.length >= 8) break; } } catch { /* no TP list: wiki only */ }
     show(local);
     try {
-      const j = await wikiJSON(WIKI_API + '?action=opensearch&format=json&origin=*&namespace=0&limit=8&search=' + encodeURIComponent(q.trim()));
+      const j = await wikiJSON(WIKI_API + '?action=opensearch&format=json&origin=*&namespace=0&limit=12&search=' + encodeURIComponent(q.trim()));
+      if (n !== sugN) return;
       const have = new Set(local.map((r) => foldName(r.name)));
-      show(local.concat((j[1] || []).filter((t) => !have.has(foldName(t))).slice(0, Math.max(3, 10 - local.length)).map((name) => ({ name }))));
+      const titles = (j[1] || []).filter((t) => !have.has(foldName(t)) && !/[[\]|{}]/.test(t));
+      const wiki = titles.length ? await craftable(titles) : [];
+      show(local.concat(wiki.slice(0, Math.max(4, 12 - local.length))));
     } catch { /* offline: TP items only */ }
   }
   $('#c-target').addEventListener('input', (e) => { clearTimeout(sugT); const v = e.target.value; sugT = setTimeout(() => suggest(v), 200); });
@@ -356,6 +433,12 @@
     const b = e.target.closest('button'); if (!b) return;
     $('#c-target').value = b.dataset.sname; hideSug(); $('#c-target').blur();
     if (b.dataset.sid) { await loadR(); S.craftRoot = +b.dataset.sid; store.save(); refresh(false); }
+    else if (b.dataset.wid) {
+      await loadR(); const id = +b.dataset.wid;
+      R.wiki[b.dataset.sname] = id; S.craftRoot = id;
+      if (b.dataset.alt != null) S.craftAlt[id] = +b.dataset.alt;
+      store.save(); refresh(false);
+    }
     else setTarget(b.dataset.sname);
   });
   $('#c-go').addEventListener('click', () => { hideSug(); setTarget($('#c-target').value); });

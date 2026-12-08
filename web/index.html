@@ -140,12 +140,13 @@
   </section>
   <section id="craft" class="panel">
     <div class="toolbar">
-      <input id="c-target" type="search" autocomplete="off" placeholder="Item to craft…" title="Type part of an item's name and pick a suggestion (book = wiki page), or type its wiki name and press Enter">
+      <input id="c-target" type="search" autocomplete="off" placeholder="Item to craft…" title="Type part of an item's name and pick a suggestion (book = from the wiki, with the way it's made when there are several), or type its wiki name and press Enter">
       <div id="c-sugg" class="sugg hidden" role="listbox"></div>
       <button id="c-go" class="ghost icon" title="Show recipe">→</button>
       <label class="small" title="How many of the item to make">× <input id="c-qty" type="number" min="1" step="1" style="width:52px"></label>
       <button id="c-refresh" class="ghost icon" title="Count what you own again and fetch prices (Option-click also re-reads every recipe)">↻</button>
     </div>
+    <div id="c-favs" class="cfavs hidden" title="Favourite recipes: ☆ next to a recipe's name adds it"></div>
     <div id="craft-body"></div>
     <p id="c-status" class="small muted"></p>
     <p class="muted small foot" title="Raw materials first; each step spans the inputs it uses, ending with the finished item (on a phone: the finished item on top, each step's inputs under it). What you own is taken off first: materials you have enough of move to ✓ (on hand), and finished steps fold away. Click a material to copy its name for the TP search. What you own and prices come from the official API."><i data-ic="wiki"></i> <a href="#" data-open="https://wiki.guildwars2.com">GW2 wiki</a> · table: Michael Chu, <a href="#" data-open="https://www.cookingforengineers.com">Cooking For Engineers</a> / <a href="#" data-open="https://recipetables.com">recipetables.com</a></p>

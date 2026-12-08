@@ -954,9 +954,9 @@ function renderMastery() {
   });
   $('#m-list').innerHTML = keys.map((k) => {
     const [r, type, title] = k.split('|'), items = groups[k].sort((a, b) => a.name.localeCompare(b.name));
-    const head = type === '0' ? `${ic('mastery')} ${title}` : type === '1' ? 'DRM' : `${ic('ach')} ${title}`;
+    const head = type === '0' ? `${ic('mastery')} ${esc(title)}` : type === '1' ? 'DRM' : `${ic('ach')} ${esc(title)}`;   // HTML: icon + escaped title
     const tip = type === '0' ? `Insights to explore in ${title}` : type === '1' ? 'Dragon Response Missions: only inside the mission' : `Achievements: ${title}`;
-    return `<div class="group"><h3 title="${esc(regionName(r))} · ${esc(tip)}">${mSel ? '' : `<span class="muted">${esc(regionName(r))} ·</span> `}${esc(head)} <span class="n">${items.length}</span></h3>` +
+    return `<div class="group"><h3 title="${esc(regionName(r))} · ${esc(tip)}">${mSel ? '' : `<span class="muted">${esc(regionName(r))} ·</span> `}${head} <span class="n">${items.length}</span></h3>` +
       items.map((d) => d.insight ? insightHTML(d) : achHTML(d)).join('') + '</div>';
   }).join('');
   document.querySelectorAll('#m-list img[data-wimg]').forEach((el) => imgObserver.observe(el));

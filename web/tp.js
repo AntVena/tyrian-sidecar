@@ -1396,6 +1396,13 @@
   });
 
   let opened = false;
+  // Crafting's buy list: open the Trading Post at Mine with the item searched, to see its prices and ☆ it.
+  window.tpShowItem = (name) => {
+    $('#tp-search').value = name; S.tpSearch = name; moreQ = '';
+    S.tpView = 'mine'; store.save();
+    document.querySelector('.tab[data-tab=tp]').click();
+    setView('mine'); window.scrollTo(0, 0);
+  };
   window.tpOpen = async () => {
     if (opened) { if (!MY || Date.now() - MY.ts > 5 * 6e4) loadMyOrders(); return; }
     opened = true;

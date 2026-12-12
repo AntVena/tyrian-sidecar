@@ -665,3 +665,9 @@ button.csrcb:hover, button.csrcb.on { opacity: 1; color: var(--accent); }
 button.cmix { font: inherit; font-weight: 600; padding: 1px 8px; border-radius: 10px; background: var(--panel-2); border: 1px dashed var(--line); color: var(--text); }
 button.cmix.on { border: 1px solid var(--accent); color: var(--accent); }
 .cfold .good { color: var(--good); } .cfold .bad { color: #e07a5f; }
+.cmixt { color: var(--accent); font-weight: 700; }
+.csheet { display: inline-flex; align-items: center; gap: 1px; }
+.csheet.need { color: #e07a5f; }
+.csheet.have { color: var(--accent); }
+.csheet.maybe { color: var(--muted); }
+.csheet svg { width: 13px; height: 13px; }

@@ -533,11 +533,11 @@
     const allSteady = analyseSteady().filter((o) => !inSeason.has(o.id));
     const favIds = Object.keys(favs()), favList = favIds.map(flipOf).filter(Boolean);
     const tab = tpTab(), sub = tab === 'season' ? tpSub() : 'all';
-    const wantSeason = tab === 'all' || tab === 'season', wantSteady = tab === 'all' || tab === 'steady';
+    const wantSeason = tab === 'season', wantSteady = tab === 'steady';
     $('#tp').classList.toggle('steady-only', !wantSeason);
     const seasonal = !wantSeason ? [] : all.filter((o) => (!regOnly || o.regular) && (sub === 'all' || subOf(o) === sub));
-    const steady = tab === 'fav' ? favList : !wantSteady ? [] : allSteady;
-    const counts = { season: 0, steady: allSteady.length, fav: favIds.length };
+    const steady = !wantSteady ? [] : allSteady;
+    const counts = { season: 0, steady: allSteady.length };
     for (const o of all) if (!regOnly || o.regular) { counts[subOf(o)] = (counts[subOf(o)] || 0) + 1; counts.season++; }
     counts.all = counts.season + counts.steady;
     renderTabs(counts);
@@ -546,13 +546,11 @@
     for (const o of favList) if (!ideaLimit[o.id]) ideaLimit[o.id] = o.buy;
     ideaSeason = {}; for (const o of all) ideaSeason[o.id] = o;
     ideaSteady = {}; for (const o of allSteady) ideaSteady[o.id] = o;      // every seasonal item, whatever the filters
-    for (const o of favList) if (tab === 'fav' || !ideaSteady[o.id]) ideaSteady[o.id] = o;   // a favourite always has a flip card
-    // Favourites are what you're trading now, not ideas: no plan, biggest position first.
-    const favTab = tab === 'fav', sortBy = favTab ? 'fav' : $('#tp-sort').value;
+    for (const o of favList) if (!ideaSteady[o.id]) ideaSteady[o.id] = o;   // a favourite always has a flip card
+    const sortBy = $('#tp-sort').value;
     const list = seasonal.concat(steady).filter((o) => hit(o.name, q))
-      .sort(favTab ? (a, b) => position(b) - position(a) || a.name.localeCompare(b.name) : SORTS[sortBy] || SORTS.roi);
+      .sort(SORTS[sortBy] || SORTS.roi);
     $('#tp').classList.toggle('plan-mode', sortBy === 'plan');
-    $('#tp').classList.toggle('fav-tab', favTab);
     list.forEach((o) => { delete o.plan; });
     let planHead = '';
     if (sortBy === 'plan' && list.length) {
@@ -562,7 +560,7 @@
       const P = makePlan(list.slice(0, 100));
       // favourites stay on screen even when the plan leaves them out: planned ones first
       // …and so does everything a search finds
-      const rest = tab === 'fav' || q ? list.filter((o) => !P.rows.includes(o)) : [];
+      const rest = q ? list.filter((o) => !P.rows.includes(o)) : [];
       list.length = 0; list.push(...P.rows, ...rest);
       const g = (c) => bigCoins(sv(c));
       const pq = P.rows.reduce((t, o) => t + (o.plan.steady ? 0 : o.plan.qty), 0), pi = P.rows.reduce((t, o) => t + (o.plan.steady ? 0 : o.plan.capital), 0);
@@ -582,30 +580,29 @@
     const pin = tpPin && ideaSeason[tpPin];
     if (pin && (tab === 'season' && (sub === 'all' || subOf(pin) === sub)) && !list.includes(pin)) list.unshift(pin);
     const asOf = new Date(D.ts);
-    const focus = favTab ? null : list.find((o) => o.id === S.tpFocus) || null;
+    const focus = list.find((o) => o.id === S.tpFocus) || null;
     shownIds = new Set(list.map((o) => o.id));
-    $('#tp-list').innerHTML = festHead(sub) + (tab === 'fav' && !favIds.length && !q ? '<p class="empty" title="Search an item name, or tap ☆ on any idea card">No favourites yet: search an item or tap ☆</p>' : '') + planHead + `<p class="small muted listhead" title="Showing ${list.length} of ${total} items · prices as of ${fmtWhen(D.ts)}">${list.length}/${total} · ${fmtWhen(D.ts)}${Date.now() - D.ts > 12 * 36e5 ? ' <span class="chip bad" title="Prices are old: press ↻">' + ic('warn') + ' old</span>' : ''}</p>` + (focus && focus.kind !== 'steady' ? `<p class="tp-legend" title="Same calendar weeks stacked, each year scaled to its own price on today's date">${ic('chart')}<i style="color:#f4f2ec"></i>now<i style="color:var(--accent)"></i>−1y<i style="color:#7f8aa3;border-top-style:dashed"></i>−2y · <span class="when-buy">▮ ${ic('buy')}</span> <span class="when-sell">▮ ${ic('sell')}</span></p>` : '') +
+    $('#tp-list').innerHTML = festHead(sub) + planHead + `<p class="small muted listhead" title="Showing ${list.length} of ${total} items · prices as of ${fmtWhen(D.ts)}">${list.length}/${total} · ${fmtWhen(D.ts)}${Date.now() - D.ts > 12 * 36e5 ? ' <span class="chip bad" title="Prices are old: press ↻">' + ic('warn') + ' old</span>' : ''}</p>` + (focus && focus.kind !== 'steady' ? `<p class="tp-legend" title="Same calendar weeks stacked, each year scaled to its own price on today's date">${ic('chart')}<i style="color:#f4f2ec"></i>now<i style="color:var(--accent)"></i>−1y<i style="color:#7f8aa3;border-top-style:dashed"></i>−2y · <span class="when-buy">▮ ${ic('buy')}</span> <span class="when-sell">▮ ${ic('sell')}</span></p>` : '') +
       (focus ? `<div class="focus"><div class="focus-h" title="Details: click any card to show it here">Details <button class="link" id="tp-unfocus" title="Close">✕</button></div>${rowHTML(focus, H)}</div>` : '')
       + '<div id="tp-totals" class="seasontot small"></div>'
-      + (list.length ? `<div class="cards">${list.map((o) => (favTab && isFav(o.id) ? favCardHTML(o) : o.kind === 'steady' ? flipCardHTML(o, focus) : bigCardHTML(o, focus))).join('')}</div>`
-        : (tab === 'fav' && !favIds.length) || q ? '' : '<p class="empty" title="Nothing matches">∅</p>')
+      + (list.length ? `<div class="cards">${list.map((o) => (o.kind === 'steady' ? flipCardHTML(o, focus) : bigCardHTML(o, focus))).join('')}</div>`
+        : q ? '' : '<p class="empty" title="Nothing matches">∅</p>')
       + (q ? searchMore(q, shownIds) : '');
     document.querySelectorAll('#tp-list [data-fill]').forEach((el) => { if (!showFill(el)) fillObserver.observe(el); });
     shownSeason = list.filter((o) => o.kind !== 'steady');
     paintTotals();
     paintOrders();
-    if (favTab) ensureFavData();
   }
   // While searching: every other item on the Trading Post that matches, to favourite or jump to.
   let moreN = 40, moreQ = '';
-  function searchMore(q, shown) {
+  function searchMore(q, shown, inMine) {
     const key = q.join(' '); if (key !== moreQ) { moreQ = key; moreN = 40; }
     const hits = []; let extra = 0;
     for (const r of universe()) if (!shown.has(r[0]) && hit(r[1], q)) { if (hits.length < moreN) hits.push(r); else extra++; }
     if (!hits.length) return shown.size ? '' : '<p class="empty" title="No item on the Trading Post matches">∅</p>';
-    const fav = favs(), where = (id) => fav[id] ? '' : ideaSeason[id] ? chip('ok', ic('seasonal'), 'A seasonal idea: clear the search or switch tab to see it')
-      : ideaSteady[id] ? chip('ok', ic('flip'), 'A steady flip: clear the search or switch tab to see it') : '';
-    return `<div class="favadd" title="Other items matching your search, busiest first"><div class="small muted">More matches +${hits.length + extra}</div>${hits.map(([id, name, buy, sell, s7, b7]) => `<div class="far">${favBtn({ id, name })}
+    const fav = favs(), where = (id) => (MY && (MY.by[id] || MY.held[id]) ? chip('', ic('you'), 'You have or trade this') : '')
+      + (ideaSeason[id] ? chip('ok', ic('seasonal'), 'An investment idea: see Invest') : ideaSteady[id] && !fav[id] ? chip('ok', ic('flip'), 'A steady flip: see Flip') : '');
+    return `<div class="favadd" title="${inMine ? 'Trading Post items matching your search, busiest first: ☆ one to watch it here' : 'Other items matching your search, busiest first'}"><div class="small muted">${inMine ? '☆ watch' : 'More matches'} +${hits.length + extra}</div>${hits.map(([id, name, buy, sell, s7, b7]) => `<div class="far">${favBtn({ id, name })}
       <span class="nm">${esc(name)}</span> <span class="muted">${buy ? coins(buy) : '–'}→${sell ? coins(sell) : '–'}</span>${buy && sell ? gapChip(sell / buy - 1) : ''}${chip(Math.min(s7, b7 || s7) < 50 ? 'warn' : '', `${Math.round(Math.min(s7, b7 || s7) / 7).toLocaleString()}/d`, 'Traded per day on the slower side')}${where(id)}</div>`).join('')}${extra ? `<button class="ghost small" data-tpmore title="Show ${Math.min(extra, 100)} more of ${extra}">＋${Math.min(extra, 100)}</button>` : ''}${D.all ? '' : '<p class="small muted" title="Fetching every Trading Post item…">⏳</p>'}</div>`;
   }
   // A new favourite that isn't tracked yet: start tracking it and fetch its price history.
@@ -651,25 +648,18 @@
   }
   // ---- tabs: All / Seasonal / Steady flips / Favourites; Seasonal has one subtab per festival (soonest
   // first). Only the Ideas view has tabs.
-  function tpTab() { return ['all', 'season', 'steady', 'fav'].includes(S.tpTab) ? S.tpTab : 'all'; }
+  function tpTab() { return S.tpView === 'flip' ? 'steady' : 'season'; }
   function tpSub() { const t = S.tpSub || 'all'; return t === 'all' || t === '-' || FESTIVALS.some(([n]) => n === t) ? t : 'all'; }
+  // Invest has one subtab per festival (soonest first); the view buttons carry the counts.
   function renderTabs(counts) {
-    const sell = false, tab = tpTab(), sub = tpSub();
-    const num = (n) => (sell || n == null ? '' : ` <span class="n">${n}</span>`);
+    const sub = tpSub();
+    $('#tp-n-invest').textContent = counts.season || ''; $('#tp-n-flip').textContent = counts.steady || '';
     const fests = FESTIVALS.map((f) => [f, festDays(f)]).sort((x, y) => x[1] - y[1]);
-    const live = fests.find(([, d]) => d === 0);
-    $('#tp-tabs').innerHTML = sell ? '' : [['all', 'All', counts.all, 'Every idea'],
-      ['season', `${ic('seasonal')}<span class="tl"> Seasonal</span>${live ? ` <span class="when">${live[0][1]}</span>` : ''}`, counts.season, `Seasonal: buy ahead of a festival, sell into it${live ? ` (${live[0][0]} now)` : ''}`],
-      ['steady', `${ic('flip')}<span class="tl"> Steady flips</span>`, counts.steady, 'Steady flips: buy/sell gap that has paid almost every week for six months'],
-      ['fav', '★<span class="tl"> Favourites</span>', counts.fav, 'Favourites: items you picked to flip regularly, shown whatever the steady-flip tests say']]
-      .map(([k, label, n, tip]) => `<button class="${tab === k ? 'on' : ''}" data-tptab="${k}" title="${esc(tip)}">${label}${num(n)}</button>`).join('');
-    const showSub = sell || tab === 'season';
-    $('#tp-subtabs').classList.toggle('hidden', !showSub);
-    if (!showSub) return;
+    const num = (n) => ` <span class="n">${n}</span>`;
     const sb = (k, label, n, tip, cls) => `<button class="${sub === k ? 'on' : ''} ${cls || ''}" data-tpsub="${esc(k)}" title="${esc(tip)}">${label}${num(n)}</button>`;
-    $('#tp-subtabs').innerHTML = sb('all', 'All', sell ? null : counts.season, 'Every seasonal idea')
+    $('#tp-subtabs').innerHTML = sb('all', 'All', counts.season, 'Every investment idea')
       + fests.map(([f, d]) => sb(f[0], `<span class="ts">${f[1]}</span><span class="tl">${esc(f[0])}</span> <span class="when">${festWhen(d)}</span>`, counts[f[0]] || 0,
-        `${f[0]}: prices usually peak ${festRange(f)}`, d === 0 ? 'live' : (sell || counts[f[0]] ? '' : 'empty'))).join('')
+        `${f[0]}: prices usually peak ${festRange(f)}`, d === 0 ? 'live' : (counts[f[0]] ? '' : 'empty'))).join('')
       + sb('-', 'Other', counts['-'] || 0, 'Other: rises in the same weeks each year, outside a festival');
     const on = $('#tp-subtabs .on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
@@ -838,7 +828,7 @@
     const m = MY.by[o.id] || {};
     return ((MY.held[o.id] || 0) + (m.sellQty || 0)) * (o.sell || 0) + (m.buyQty || 0) * (m.myBid || 0);
   };
-  function favCardHTML(o) { return `<div class="tcard big fcard" data-favcard="${o.id}">${favInner(o)}</div>`; }
+  function favCardHTML(o) { return `<div class="tcard big fcard" data-favcard="${o.id}" data-irow="${o.id}">${favInner(o)}</div>`; }
   function favInner(o) {
     const m = (MY && MY.by[o.id]) || {}, have = MY ? MY.held[o.id] || 0 : null, listed = m.sellQty || 0, bids = m.buyQty || 0;
     const roiTip = `Profit per item after the 15% TP fees, bidding 1c over the top and listing 1c under the cheapest${o.weak.length ? '. Fails the steady-flip tests: ' + o.weak.map((w) => w[2]).join('; ') : ''}`;
@@ -850,7 +840,7 @@
     const vol = Math.round(Math.min(o.sold7, o.bsold7 || o.sold7) / 7);
     return `<div class="ch"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search">★ ${esc(o.name)}</span>
         <span class="roi ${roiCls(o)}" title="${esc(roiTip)}">${o.roi >= 0 ? '+' : '−'}${(Math.abs(o.roi) * 100).toFixed(o.roi < 0.1 ? 1 : 0)}%</span>${favBtn(o)}</div>
-      <div class="fpos">${pos}<span class="ob" data-ob="${o.id}"></span></div>
+      <div class="fpos">${pos}</div>
       ${favChart(o)}
       <div class="fline small"><span title="Flip now: bid ${esc(coinsTxt(o.buy))}, list at ${esc(coinsTxt(o.sell))}, ${esc(coinsTxt(o.profit))} each after fees · ~${vol.toLocaleString()} a day trade on the slower side"><span class="when-buy">${ic('buy')}</span> ${coins(o.buy)} → <span class="when-sell">${ic('sell')}</span> ${coins(o.sell)} · <b class="${o.profit < 0 ? 'neg' : 'pg'}">${signed(o.profit)}</b> · ${vol.toLocaleString()}/d</span>
         <span class="flinks"><button class="link" data-copyname="${esc(o.name)}" title="Copy name for the TP search">⧉</button><a href="#" data-open="https://www.gw2bltc.com/en/item/${o.id}" title="gw2bltc chart">${ic('chart')}</a><a href="#" data-open="${esc(wikiURL(o.name))}" title="Wiki">${ic('wiki')}</a></span></div>`;
@@ -885,9 +875,6 @@
       + `<circle cx="${x(k.t)}" cy="${y(k.p)}" r="${r(k.q)}" class="ring ${k.side}" title="${k.side === 'b' ? 'Bidding for' : 'Listed'} ${nn(k.q)} @ ${esc(coinsTxt(k.p))} since ${day(k.t)}"/>`;
     for (const k of tx) svg += `<circle cx="${x(k.t)}" cy="${y(k.p)}" r="${r(k.q)}" class="dot ${k.side}" title="${k.side === 'b' ? 'Bought' : 'Sold'} ${nn(k.q)} @ ${esc(coinsTxt(k.p))} · ${day(k.t)}"/>`;
     return `<svg class="fchart" viewBox="0 0 ${W} ${H}" title="Last 90 days: green line = top bid, gold line = cheapest listing. Dots = your fills (green bought, gold sold, bigger = more); rings with a dashed line = your open orders since you placed them.">${svg}</svg>`;
-  }
-  function paintFavs() {
-    document.querySelectorAll('#tp-list [data-favcard]').forEach((el) => { const o = ideaSteady[el.dataset.favcard]; if (o) el.innerHTML = favInner(o); });
   }
   // Daily prices for favourites (DataWars2, 90 days, kept 12 hours) and your trade history, fetched when
   // the Favourites tab shows; each kind is tried again only after a while if it fails.
@@ -935,7 +922,7 @@
 
   // ---- your own TP orders (official API, needs the 'tradingpost' key permission) --------
   // The API refreshes your order list about every 5 minutes; prices are live.
-  let MY = null, myBusy = false;
+  let MY = null, myBusy = false, myMsg = '';
   async function paged(path, key) {
     const out = [];
     for (let page = 0; page < 20; page++) {
@@ -1013,15 +1000,14 @@
   const isSeasonal = (a) => a && (a.rises || (a.listed && !a.sellNow) || (a.sellNow && a.have > 0 && a.inSeason));
   const countTxt = (n) => `${n.toLocaleString()}${MY.heldExact ? '' : ' (estimated from your last 90 days of trades)'}`;
   async function loadMyOrders() {
-    const box = $('#tp-orders');
     if (!S.apiKey) { paintOrders(); return; }
     if (myBusy) return; myBusy = true;
-    if (!MY) box.innerHTML = '<p class="muted small" title="Checking your Trading Post">Checking…</p>';
+    myMsg = '';
     try {
       const tok = await getJSON(`${API}/tokeninfo?access_token=${encodeURIComponent(S.apiKey)}`);
       if (!(tok.permissions || []).includes('tradingpost')) {
-        box.innerHTML = '<p class="empty" title="Your API key lacks the tradingpost permission, so your own orders can\'t be checked. Make a key with account, progression and tradingpost and paste it in the Mastery tab.">Key lacks <span class="chip bad">tradingpost</span>: change it in Mastery</p>';
-        MY = null; return;
+        myMsg = '<p class="empty" title="Your API key lacks the tradingpost permission, so your own orders can\'t be checked. Make a key with account, progression and tradingpost and paste it in the Mastery tab.">Key lacks <span class="chip bad">tradingpost</span>: change it in Mastery</p>';
+        MY = null; paintMine(); return;
       }
       const [buys, sells] = await Promise.all([paged('/commerce/transactions/current/buys', S.apiKey), paged('/commerce/transactions/current/sells', S.apiKey)]);
       const ids = [...new Set(buys.concat(sells).map((t) => t.item_id))];
@@ -1048,10 +1034,9 @@
       const held = await loadHoldings(tok.permissions || [], by);
       MY = { ts: Date.now(), by, ...held };
     } catch (e) {
-      box.innerHTML = '<span class="muted" title="Could not check your orders">' + ic('warn') + ' ' + esc(e.message) + '</span>'; MY = null; return;
+      myMsg = '<p class="muted small" title="Could not check your orders">' + ic('warn') + ' ' + esc(e.message) + '</p>'; MY = null; paintMine(); return;
     } finally { myBusy = false; }
     paintOrders();
-    if (S.tpView === 'ideas' && tpTab() === 'fav') ensureFavData();
   }
   // per-idea advice: compare the live top bid with the price this idea was worked out at
   // buy price each current idea was worked out at (set by render) — "is re-bidding still worth it?"
@@ -1162,7 +1147,6 @@
     return `<div class="idet"><dl class="kv">${rows.join('')}</dl><div class="obtn">${links.filter(Boolean).join(' ')}</div></div>`;
   }
   function paintOrders() {
-    paintFavs();
     document.querySelectorAll('#tp-list [data-scard]').forEach((el) => {
       const id = el.dataset.scard, o = (el.dataset.skind !== 'flip' && ideaSeason[id]) || ideaSteady[id]; if (o) el.innerHTML = cardInner(id, freshFill(o), el.dataset.skind);
     });
@@ -1176,25 +1160,44 @@
         : `<button class="pill ok golink" data-tpgo="${it.id}" title="Yours: open in My items">✓ ${ic('you')} ›</button>`;
     });
     const todo = ITEMS.filter((it) => it.acts.length && worthy(it));
-    $('#tp-n-todo').textContent = MY ? todo.length : '';
-    $('#tp-n-mine').textContent = MY ? ITEMS.length : '';
+    $('#tp-n-mine').textContent = MY && todo.length ? todo.length : '';
     paintMine();
   }
+  // Mine: everything you have, in the order you act on it. What to do now (cards, grouped by the move),
+  // then the items you watch (★, with their charts), then everything else you hold, list or bid on.
+  // Searching here lists every Trading Post item, to ☆ one and watch it.
   function paintMine() {
-    const box = $('#tp-orders'), view = S.tpView;
-    if (view === 'ideas') return;
-    if (!S.apiKey) { box.innerHTML = '<p class="empty" title="Add an API key with the tradingpost permission (plus inventories and characters for exact counts) in the Mastery tab to see your orders and items">Add an API key with <span class="chip">tradingpost</span> in Mastery</p>'; return; }
-    if (!MY) { if (myBusy || !box.innerHTML) box.innerHTML = '<p class="muted small" title="Checking your Trading Post">Checking…</p>'; return; }
-    const buys = ITEMS.filter((it) => it.m.buyQty), plain = ITEMS.filter((it) => it.m.sellQty && !(it.sa && !it.sa.sellNow));
-    const waiting = ITEMS.filter((it) => it.stat.some(([c]) => c === 'hold')).length;
-    const head = `<div class="ohead small"><span class="muted" title="Checked ${fmtWhen(MY.ts)}">checked ${fmtWhen(MY.ts)}</span> <button class="link" id="tp-orders-refresh" title="Check again (GW2 updates your orders every ~5 min)">↻</button>
+    const box = $('#tp-orders');
+    if (S.tpView !== 'mine') return;
+    const q = words($('#tp-search').value), out = [];
+    if (q && q.length && D) out.push(searchMore(q, new Set(), true));
+    if (!S.apiKey) out.push('<p class="empty small" title="Add an API key with the tradingpost permission (plus inventories and characters for exact counts) in the Mastery tab to see your orders and items">Key with <span class="chip">tradingpost</span> in Mastery for your orders</p>');
+    else if (!MY) out.push(myMsg || '<p class="muted small" title="Checking your Trading Post">Checking…</p>');
+    else {
+      const buys = ITEMS.filter((it) => it.m.buyQty), plain = ITEMS.filter((it) => it.m.sellQty && !(it.sa && !it.sa.sellNow));
+      const waiting = ITEMS.filter((it) => it.stat.some(([c]) => c === 'hold')).length;
+      const pick = `<select id="tp-minworth" class="small" title="To do lists favourites and moves worth at least this in total; smaller ones stay in the list below. Worth = what a listing brings in after fees, the gold a bid ties up, or the profit at stake when re-bidding.">${WORTHS.map(([v, l]) => `<option value="${v}" ${v === minWorth() ? 'selected' : ''}>≥ ${l}</option>`).join('')}</select>`;
+      out.push(`<div class="ohead small"><span class="muted" title="Checked ${fmtWhen(MY.ts)}">checked ${fmtWhen(MY.ts)}</span> <button class="link" id="tp-orders-refresh" title="Check again (GW2 updates your orders every ~5 min)">↻</button>
       ${buys.length ? `<span class="pill ${buys.every((it) => it.m.bidOk) ? 'ok' : 'bad'}" title="Bids on top">${ic('buy')} ${buys.filter((it) => it.m.bidOk).length}/${buys.length}</span>` : ''}
       ${plain.length ? `<span class="pill ${plain.every((it) => it.m.askOk) ? 'ok' : 'bad'}" title="Listings that are the cheapest">${ic('sell')} ${plain.filter((it) => it.m.askOk).length}/${plain.length}</span>` : ''}
       ${waiting ? `<span class="pill hold" title="Waiting for the season">waiting ${waiting}</span>` : ''}
-      ${MY.heldExact ? '' : '<span class="muted" title="Owned counts are estimated from your last 90 days of trades: add inventories (and characters) to your key for exact counts">' + ic('held') + '≈</span>'}</div>`;
-    if (view === 'todo') { box.innerHTML = head + todoHTML(); return; }
-    box.innerHTML = head + (ITEMS.length ? `<div class="irows">${ITEMS.map(itemRowHTML).join('')}</div>`
-      : '<p class="oclear" title="No open orders, and nothing seasonal in storage">∅</p>');
+      ${MY.heldExact ? '' : '<span class="muted" title="Owned counts are estimated from your last 90 days of trades: add inventories (and characters) to your key for exact counts">' + ic('held') + '≈</span>'}<span class="grow"></span>${pick}</div>`);
+      out.push(todoHTML());
+    }
+    out.push(watchHTML());
+    if (MY) {
+      const rest = ITEMS.filter((it) => !isFav(it.id) && !(it.acts.length && worthy(it)));   // not already a card above
+      if (rest.length) out.push(`<section class="tdg rest"><h3 title="Everything else you hold for a season, list or bid on, including moves too small for To do">${ic('mine')} Other <span class="n">${rest.length}</span></h3><div class="irows">${rest.map(itemRowHTML).join('')}</div></section>`);
+    }
+    box.innerHTML = out.join('');
+    if (D && Object.keys(favs()).length) ensureFavData();
+  }
+  function watchHTML() {
+    if (!D) return '';
+    const os = Object.keys(favs()).map((id) => ideaSteady[id] || flipOf(id)).filter(Boolean)
+      .sort((a, b) => position(b) - position(a) || a.name.localeCompare(b.name));
+    if (!os.length) return '<p class="empty small" title="Search an item above and tap ☆ to watch it here, with its price chart and your trades">★ ∅ · search + ☆</p>';
+    return `<section class="tdg watch"><h3 title="Items you watch (★): what you have of each, and its last 90 days with your trades">★ Watching <span class="n">${os.length}</span></h3><div class="cards">${os.map(favCardHTML).join('')}</div></section>`;
   }
   // ---- To do: one card per action, grouped by what you do in game -----------------------------
   // Cancel first (it frees gold), then relist, list, re-bid. Each card says the move in numbers
@@ -1203,8 +1206,7 @@
     ['list', 'List', ic('sell'), 'Seasonal: list at the safe price'], ['bid', 'Re-bid', ic('buy'), 'Outbid: cancel and bid 1c over the top']];
   const WORTHS = [[0, 'all'], [1000, '10s'], [3000, '30s'], [10000, '1g'], [50000, '5g']];
   function todoHTML() {
-    const todo = ITEMS.filter((it) => it.acts.length), big = todo.filter(worthy), small = todo.filter((it) => !worthy(it));
-    const pick = `<select id="tp-minworth" class="small" title="Hide to-dos worth less than this in total (favourites always show). Worth = what a listing brings in after fees, the gold a bid ties up, or the profit at stake when re-bidding.">${WORTHS.map(([v, l]) => `<option value="${v}" ${v === minWorth() ? 'selected' : ''}>≥ ${l}</option>`).join('')}</select>`;
+    const big = ITEMS.filter((it) => it.acts.length && worthy(it));
     let html = '';
     for (const [g, label, icon, tip] of GROUPS) {
       const rows = [];
@@ -1215,13 +1217,7 @@
       html += `<section class="tdg ${g}"><h3 title="${esc(tip)} · worth ${esc(coinsTxt(tot))} in total">${icon} ${label} <span class="n">${rows.length}</span><span class="tdsum">${bigCoins(sv(tot))}</span></h3>`
         + rows.map(([it, a]) => todoCard(it, a)).join('') + '</section>';
     }
-    if (!html) html = `<p class="oclear" title="Nothing worth doing${small.length ? ': only small items' : ''}">✓</p>`;
-    if (small.length) {
-      const tot = small.reduce((t, it) => t + it.worth, 0);
-      html += `<details class="tdsmall" data-okey="small" ${openCards.has('small') ? 'open' : ''}><summary title="Items worth less than ${esc(coinsTxt(minWorth()))} each in total: not worth the relisting">+${small.length} small · ${coins(sv(tot))}</summary>`
-        + `<div class="irows">${small.map(itemRowHTML).join('')}</div></details>`;
-    }
-    return `<div class="tdhead small">${pick}</div>` + html;
+    return html;
   }
   function todoCard(it, a) {
     const fest = (it.sa && it.sa.o.fest) || (it.o && it.o.fest), key = `t:${it.id}:${a.k}`;
@@ -1294,26 +1290,34 @@
       + `<text x="${(4 + +w(st.qty)).toFixed(1)}" y="${H - 1}" class="lbl max" text-anchor="middle">${nn(st.qty)}</text>`;
     return `<svg class="ladder" viewBox="0 0 ${W} ${H}" title="Held (grey) + listed (gold) + bids (green) against the stop point (red line): the red part is more than the sell window should take">${svg}</svg>`;
   }
+  // Three views: Mine (what you have, to do first), Invest (seasonal holds by festival), Flip (steady flips).
+  const VIEWS = ['mine', 'invest', 'flip'];
   function setView(v) {
-    S.tpView = ['todo', 'mine', 'ideas'].includes(v) ? v : 'todo';
+    S.tpView = VIEWS.includes(v) ? v : 'mine';
     const tp = $('#tp');
-    for (const k of ['todo', 'mine', 'ideas']) tp.classList.toggle('view-' + k, S.tpView === k);
+    for (const k of VIEWS) tp.classList.toggle('view-' + k, S.tpView === k);
+    tp.classList.toggle('view-ideas', S.tpView !== 'mine');
     document.querySelectorAll('#tp [data-tpview]').forEach((b) => b.classList.toggle('on', b.dataset.tpview === S.tpView));
-    if (S.tpView === 'ideas') render(); else paintMine();
+    $('#tp-search').placeholder = S.tpView === 'mine' ? 'Search items to watch…' : 'Search items…';
+    render(); paintMine();
   }
-  if (S.tpView === 'sell') S.tpView = 'mine';
+  // older views: To do and My items are now Mine; Ideas splits into Invest and Flip by its old tab
+  if (S.tpView === 'todo' || S.tpView === 'sell') S.tpView = 'mine';
+  if (S.tpView === 'ideas') S.tpView = S.tpTab === 'steady' ? 'flip' : 'invest';
+  if (S.tpTab && !['all', 'season', 'steady', 'fav'].includes(S.tpTab)) S.tpSub = S.tpTab;
+  for (const k of ['tpTab', 'tpKindSel', 'tpFestSel', 'tpKind', 'tpFest']) delete S[k];
   document.addEventListener('click', (e) => {
     const b = e.target.closest('#tp [data-tpview]'); if (!b) return;
-    setView(b.dataset.tpview); store.save();
+    tpPin = null; setView(b.dataset.tpview); store.save();
   });
-  setView(S.tpView || (S.apiKey ? 'todo' : 'ideas'));
+  setView(S.tpView || (S.apiKey ? 'mine' : 'invest'));
   document.addEventListener('click', (e) => { if (e.target.id === 'tp-orders-refresh') loadMyOrders(); });
   document.addEventListener('change', (e) => { if (e.target.id === 'tp-minworth') { S.tpMinWorth = +e.target.value; store.save(); paintOrders(); } });
   document.addEventListener('toggle', (e) => {
     const d = e.target; if (!d.dataset || !d.dataset.okey) return;
     if (d.open) openCards.add(d.dataset.okey); else openCards.delete(d.dataset.okey);
   }, true);
-  document.addEventListener('click', (e) => { if (e.target.closest('#tp [data-tpmore]')) { moreN += 100; renderKeep(); } });
+  document.addEventListener('click', (e) => { if (e.target.closest('#tp [data-tpmore]')) { moreN += 100; renderKeep(); paintMine(); } });
   // ☆/★ on a card or a search hit: add or remove a favourite
   document.addEventListener('click', (e) => {
     const b = e.target.closest('#tp [data-fav]'); if (!b) return;
@@ -1321,8 +1325,7 @@
     const fav = favs(), id = b.dataset.fav;
     if (fav[id]) { delete fav[id]; toast(`Removed "${b.dataset.name}" from favourites`); }
     else { fav[id] = b.dataset.name; toast(`★ Added "${b.dataset.name}" to favourites`); track(id); }
-    if (S.tpFocus === +id && S.tpTab === 'fav' && !fav[id]) S.tpFocus = null;
-    store.save(); renderKeep();
+    store.save(); renderKeep(); paintMine();
   }, true);
   const flash = (el) => { if (!el) return; el.scrollIntoView({ block: 'start', behavior: 'smooth' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1600); };
   // idea card → its row; row → its idea card
@@ -1330,23 +1333,21 @@
     const g = e.target.closest('[data-tpgo]'); if (!g) return;
     e.preventDefault(); e.stopPropagation();
     const id = +g.dataset.tpgo, it = ITEMS.find((x) => x.id === id);
-    const todo = it && it.acts.length;
-    if (!todo || !worthy(it)) openCards.add('i:' + id);
-    if (todo && !worthy(it)) openCards.add('small');
-    setView(todo ? 'todo' : 'mine'); store.save();
+    if (!(it && it.acts.length && worthy(it))) openCards.add('i:' + id);
+    setView('mine'); store.save();
     flash(document.querySelector(`#tp-orders [data-irow="${id}"]`));
   }, true);
   document.addEventListener('click', (e) => {
     const c = e.target.closest('[data-tpcard]'); if (!c) return;
     e.preventDefault(); e.stopPropagation();
     const id = +c.dataset.tpcard, o = ideaSeason[id]; if (!o) return;
-    S.tpTab = 'season'; S.tpSub = subOf(o); tpPin = id; $('#tp-search').value = ''; S.tpSearch = '';
-    store.save(); setView('ideas');
+    S.tpSub = subOf(o); tpPin = id; $('#tp-search').value = ''; S.tpSearch = '';
+    setView('invest'); store.save();
     flash(document.querySelector(`#tp-list .tcard[data-focus="${id}"]`));
   }, true);
   document.addEventListener('click', (e) => {
     const f = e.target.closest('[data-tpfocus]'); if (!f) return;
-    setView('ideas'); S.tpFocus = +f.dataset.tpfocus; store.save(); render(); flash(document.querySelector('#tp-list .focus'));
+    S.tpFocus = +f.dataset.tpfocus; setView(ideaSeason[S.tpFocus] ? 'invest' : 'flip'); store.save(); flash(document.querySelector('#tp-list .focus'));
   });
   document.addEventListener('click', (e) => {
     if (e.target.id === 'tp-unfocus') { S.tpFocus = null; store.save(); renderKeep(); return; }
@@ -1368,8 +1369,9 @@
   $('#tp-regular').addEventListener('change', (e) => { S.tpRegular = e.target.checked; store.save(); render(); });
   remember('#tp-search', 'tpSearch');
   let searchT = null;
-  $('#tp-search').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(render, 180); });
-  $('#tp-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(searchT); render(); e.target.blur(); } });
+  const searchNow = () => { render(); paintMine(); };
+  $('#tp-search').addEventListener('input', () => { clearTimeout(searchT); searchT = setTimeout(searchNow, 180); });
+  $('#tp-search').addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(searchT); searchNow(); e.target.blur(); } });
   $('#tp-sort').value = S.tpSort || 'plan';
   S.tpBudget = S.tpBudget || 300; S.tpChecks = S.tpChecks || 2;
   $('#tp-budget').value = S.tpBudget; $('#tp-checks').value = String(S.tpChecks);
@@ -1378,17 +1380,9 @@
   $('#tp-slots').addEventListener('change', (e) => { S.tpSlots = +e.target.value; store.save(); render(); });
   $('#tp-checks').addEventListener('change', (e) => { S.tpChecks = +e.target.value; store.save(); render(); });
   $('#tp-sort').addEventListener('change', (e) => { S.tpSort = e.target.value; store.save(); render(); });
-  // older versions had multi-select chips for kind and festival: keep a single pick as the tab
-  // and the previous version had one tab per festival: that becomes Seasonal + its subtab
-  if (!S.tpTab) {
-    const f = S.tpFestSel || (S.tpFest ? [S.tpFest] : []), k = S.tpKindSel || (S.tpKind ? [S.tpKind] : []);
-    S.tpTab = f.length === 1 ? f[0] : k.length === 1 ? k[0] : 'all';
-  }
-  if (!['all', 'season', 'steady', 'fav'].includes(S.tpTab)) { S.tpSub = S.tpTab; S.tpTab = 'season'; }
-  for (const k of ['tpKindSel', 'tpFestSel', 'tpKind', 'tpFest']) delete S[k];
   document.getElementById('tp').addEventListener('click', (e) => {
-    const t = e.target.closest('[data-tptab]'), u = e.target.closest('[data-tpsub]'); if (!t && !u) return;
-    if (t) S.tpTab = t.dataset.tptab; else S.tpSub = u.dataset.tpsub;
+    const u = e.target.closest('[data-tpsub]'); if (!u) return;
+    S.tpSub = u.dataset.tpsub;
     tpPin = null;
     store.save();
     render();

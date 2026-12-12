@@ -92,15 +92,14 @@
   <!-- ============ TRADING POST ============ -->
   <section id="tp" class="panel">
     <div class="subtabs">
-      <button data-tpview="todo" title="To do: only items that need something from you, biggest first"><i data-ic="todo"></i> To do <span class="n" id="tp-n-todo"></span></button>
-      <button data-tpview="mine" title="My items: everything you bid on, list, or hold for a season"><i data-ic="mine"></i> Mine <span class="n" id="tp-n-mine"></span></button>
-      <button data-tpview="ideas" title="Ideas: what to buy, seasonal holds and flips"><i data-ic="ideas"></i> Ideas</button>
+      <button data-tpview="mine" title="Mine: what to do now, the items you watch, and everything you hold, list or bid on (the number: moves to make)"><i data-ic="mine"></i> Mine <span class="n bad" id="tp-n-mine"></span></button>
+      <button data-tpview="invest" title="Invest: buy ahead of a festival and sell into it, from two years of seasonal prices"><i data-ic="seasonal"></i> Invest <span class="n" id="tp-n-invest"></span></button>
+      <button data-tpview="flip" title="Flip: bid under, list over, for a gap that has paid almost every week for six months"><i data-ic="flip"></i> Flip <span class="n" id="tp-n-flip"></span></button>
       <span class="grow"></span>
       <button id="tp-refresh" class="ghost icon" title="Fetch current prices (and any new weekly history)">↻</button>
       <button id="tp-help" class="ghost help ideas-only" title="What the symbols mean">?</button>
     </div>
-    <div id="tp-tabs" class="ftabs ideas-only"></div>
-    <div id="tp-subtabs" class="fsub hidden ideas-only" title="Soonest festival first"></div>
+    <div id="tp-subtabs" class="fsub invest-only" title="Soonest festival first"></div>
     <div id="tp-intro" class="small tp-intro ideas-only hidden">
       <span><i data-ic="seasonal"></i> seasonal: rose the same weeks both past years</span><span><i data-ic="flip"></i> steady flip: gap paid after fees most weeks for 6 months</span><span>★ your favourite</span>
       <span><i data-ic="buy"></i> buy · <i data-ic="sell"></i> sell/list · ≤ max buy price</span><span><i data-ic="coins"></i> in → profit · Ø per item</span><span><i data-ic="safe"></i> safe sell price · <i data-ic="peak"></i> usual peak</span>
@@ -120,9 +119,9 @@
         </select></label>
       <label class="small season-only ideas-only" title="Regular peaks only: the price peaked within 3 weeks of the same date in both years"><input type="checkbox" id="tp-regular"> Regular</label>
     </div>
-    <div class="toolbar ideas-only">
+    <div class="toolbar">
       <input id="tp-search" type="search" placeholder="Search items…">
-      <select id="tp-sort" title="How to rank the items: Budget: most total profit · Now: buy-now first, most gold per order · Volume: profit × daily volume · Return: best return · Profit: most profit per item">
+      <select id="tp-sort" class="ideas-only" title="How to rank the items: Budget: most total profit · Now: buy-now first, most gold per order · Volume: profit × daily volume · Return: best return · Profit: most profit per item">
         <option value="plan">Budget</option><option value="real">Now</option><option value="gold">Volume</option><option value="roi">Return</option><option value="each">Profit</option>
       </select>
     </div>

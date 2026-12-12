@@ -281,7 +281,7 @@
   const bar = (have, need) => `<span class="cbar" title="You have ${num(have)} of ${num(need)}${have < need ? `, ${num(need - have)} to go` : ''}">`
     + `<i style="width:${Math.min(100, Math.round(100 * have / need))}%"></i></span><span class="ccnt"><b>${num(have)}</b> / ${num(need)}</span>`;
   // › opens a part on its own: any step, and anything below what's shown that may have a recipe.
-  const canOpen = (n) => n.kids.length || n.more || (n.cut && R.items[n.id] && R.items[n.id].b);
+  const canOpen = (n) => n.id !== focus().id && n.kids.length || n.more || (n.cut && R.items[n.id] && R.items[n.id].b);
   const drill = (n) => (canOpen(n) ? `<button class="link cdrill" data-cdrill="${n.id}" data-cq="${n.need}" title="Show just ${esc(nm(n.id))}${n.more || n.cut ? ' (its recipe is read when you open it)' : ''}">›</button>` : '');
   function ingCell(n) {
     if (n.sum) return `<td class="ing sum" title="${n.sum === 1 ? 'Input' : `All ${n.sum} inputs`} on hand">✓ ${n.sum > 1 ? '×' + n.sum : ''}</td>`;
@@ -292,7 +292,7 @@
   function howHTML(n) {
     const r = n.r, forge = r.src === 'Mystic Forge', vendor = r.src === 'Vendor exchange';
     // Forge promotions (e.g. planks from logs) aren't real alternatives to a crafting recipe.
-    const alts = n.id === focus().id ? 0 : (R.rec[n.id] || []).filter((x) => (x.src === 'Mystic Forge') === forge).length;   // the item on screen's are swapped on its part cards
+    const alts = n.id === focus().id ? 0 : (R.rec[n.id] || []).filter((x) => (x.src === 'Mystic Forge') === forge).length;   // the item on screen's are named above the table
     const disc = r.src.match(/^(.*?)\s*(\d+)$/), parts = disc ? disc[1].split(' / ') : [];
     const where = forge ? ic('forge') : vendor ? ic('vendor') : `${ic('craft')} ${parts.length > 1 ? `${esc(parts[0])} +${parts.length - 1}` : esc(disc ? disc[1] : r.src)}${disc ? ' · ' + disc[2] : ''}`;
     return `${n.ready ? '<span class="cready" title="Ready to make: every input on hand">' + ic('craft') + '✓</span> ' : ''}<span title="${esc(forge ? 'Mystic Forge' : vendor ? 'Vendor exchange' : 'Craft: ' + r.src)}">${where}</span>`
@@ -306,7 +306,7 @@
       <div class="cn-s">${howHTML(n)}</div></div></td>`;
   }
   // Phones: the same tree as an indented outline, the finished item at the top, each step's inputs under it.
-  function treeHTML(root, partsOnly) {
+  function treeHTML(root) {
     const node = (n) => {
       if (n.sum) return `<div class="tleaf sum" title="${n.sum === 1 ? 'Input' : `All ${n.sum} inputs`} on hand">✓ ${n.sum > 1 ? '×' + n.sum : ''}</div>`;
       const name = esc(nm(n.id));
@@ -314,7 +314,7 @@
       return `<details class="tnode" open><summary class="tstep${n.ready ? ' ready' : ''}"><div class="crow">${icon(n.id)}<span class="cname"><b>${name}</b></span>${drill(n)}${bar(n.have, n.need)}</div>`
         + `<div class="cn-s">${howHTML(n)}</div></summary><div class="tkids">${n.kids.map(node).join('')}</div></details>`;
     };
-    return `<div class="ctree">${partsOnly ? prune(root).kids.map(node).join('') : node(prune(root))}</div>`;
+    return `<div class="ctree">${node(prune(root))}</div>`;
   }
   // Materials you already have enough of leave the table (they're listed under "Already on hand"),
   // and a step with every input on hand keeps one summary row, so the table only shows what's left.
@@ -323,8 +323,7 @@
     const kids = n.kids.map(prune).filter(Boolean);
     return Object.assign({}, n, { kids: kids.length ? kids : [{ id: 'sum' + n.id, sum: n.kids.length, kids: [] }] });
   }
-  // partsOnly: leave out the item's own column (its card's header already says it)
-  function tableHTML(root, partsOnly) {
+  function tableHTML(root) {
     const rows = [];
     root = prune(root);
     const gap = (w, h) => w > 0 ? `<td class="gap" colspan="${w}"${h > 1 ? ` rowspan="${h}"` : ''}></td>` : '';
@@ -333,8 +332,7 @@
       if (!n.kids.length) { rows.push(seg); return; }
       n.kids.forEach((k, i) => emit(k, h, i === 0 ? seg : ''));
     };
-    if (partsOnly) root.kids.forEach((k) => emit(k, height(root), ''));
-    else emit(root, height(root) + 1, '');
+    emit(root, height(root) + 1, '');
     return `<div class="ctable-wrap"><table class="ctable"><tbody>${rows.map((r) => `<tr>${r}</tr>`).join('')}</tbody></table></div>`;
   }
   function onHandHTML(root) {
@@ -392,37 +390,6 @@
     return `${crumbs}<div class="chead"><button class="favbtn ${fav ? 'on' : ''}" data-cfav title="${fav ? 'Remove from favourite recipes' : 'Add to favourite recipes'}">${fav ? '★' : '☆'}</button>`
       + `<b>${esc(nm(root.id))}</b>${root.need > 1 ? ` <span class="muted">×${num(root.need)}</span>` : ''}${vars}</div>`;
   }
-  // The item on screen, one card per part it's made from, so each gift or component stands on its own.
-  // Loose materials share one card. Where the item has other recipes, the part they swap out carries the
-  // swap (Exordium: Gift of Maguuma Mastery ⇄ Gift of Desert Mastery), so you flip just that part. A part
-  // with its own choice of recipes carries those too.
-  function partsHTML(root) {
-    const rs = R.rec[root.id] || [], cur = pick(root.id), labels = variantLabels(rs, inName);
-    const own = cur && rs.length > 1 ? new Set(cur.ins.filter((x) => rs.some((o) => o !== cur && !o.ins.some((y) => y.id === x.id))).map((x) => x.id)) : new Set();
-    const swaps = (k) => {
-      let out = '';
-      if (own.has(k.id)) out += rs.map((r, i) => (r === cur ? '' : `<button class="cswap" data-cvar="${root.id}:${i}" title="Make ${esc(nm(root.id))} with ${esc(labels[i])} instead: only this part changes">⇄ ${esc(labels[i])}</button>`)).join('');
-      const kr = (R.rec[k.id] || []), kc = pick(k.id);
-      if (kc && kr.length > 1) {
-        const same = kr.filter((x) => (x.src === 'Mystic Forge') === (kc.src === 'Mystic Forge')), kl = variantLabels(same, inName);
-        if (same.length > 1) out += same.map((r, i) => (r === kc ? '' : `<button class="cswap" data-cvar="${k.id}:${kr.indexOf(r)}" title="Make ${esc(nm(k.id))} with ${esc(kl[i])} instead">⇄ ${esc(kl[i])}</button>`)).join('');
-      }
-      return out;
-    };
-    const steps = root.kids.filter((k) => k.kids.length || k.more || k.cut || k.rem === 0 && pick(k.id));
-    const mats = root.kids.filter((k) => !steps.includes(k));
-    const card = (k) => {
-      const done = k.rem === 0;
-      const head = `<div class="csh"><span class="cname">${icon(k.id)}<b>${esc(nm(k.id))}</b></span>${done ? `<span class="cok" title="You have ${num(k.have)}: done">✓ ${num(k.need)}</span>`
-        : `<span class="crow">${bar(k.have, k.need)}</span>${k.r ? `<span class="cn-s">${howHTML(k)}</span>` : ''}`}${swaps(k)}${done ? '' : drill(k)}</div>`;
-      const body = done ? '' : k.kids.length ? (narrow.matches ? treeHTML(k, true) : tableHTML(k, true))
-        : `<div class="ctree"><div class="tleaf more">${icon(k.id)}<span class="cname">${esc(nm(k.id))}</span>${drill(k)}${bar(k.have, k.need)}</div></div>`;
-      return `<section class="csec${done ? ' done' : ''}">${head}${body}</section>`;
-    };
-    const left = mats.filter((k) => k.rem > 0);
-    const matCard = left.length ? `<section class="csec"><div class="csh"><span class="cname"><b>Materials</b></span></div><div class="ctree">${left.map((k) => `<div class="tleaf" data-ccopy="${esc(nm(k.id))}" title="Click to copy the name for the TP search">${icon(k.id)}<span class="cname">${esc(nm(k.id))}</span>${swaps(k)}${srcBtn(k)}${bar(k.have, k.need)}</div>${srcAfter(k)}`).join('')}</div></section>` : '';
-    return `<div class="cparts">${steps.filter((k) => k.rem > 0).map(card).join('')}${matCard}${steps.filter((k) => k.rem === 0).map(card).join('')}</div>`;
-  }
   // Favourite recipes, as a row of chips under the search box.
   function renderFavs() {
     const el = $('#c-favs');
@@ -438,7 +405,7 @@
     box.innerHTML = rootHead(root) + (root.rem === 0
       ? `<p class="cdone" title="You have it: nothing left to craft">✓ ${esc(nm(root.id))}${root.need > 1 ? ` ×${root.need}` : ''}</p>`
       : !root.kids.length ? `<p class="muted" title="No recipe on the wiki">∅ ${esc(nm(root.id))}</p>`
-      : `<div class="cfolds">${missingHTML(root)}${onHandHTML(root)}</div>` + partsHTML(root));
+      : `<div class="cfolds">${missingHTML(root)}${onHandHTML(root)}</div>` + (narrow.matches ? treeHTML(root) : tableHTML(root)));
     for (const d of box.querySelectorAll('[data-fold]')) d.addEventListener('toggle', () => { S[d.dataset.fold] = d.open; store.save(); });
     st(OWN ? OWN.note : '');
   }

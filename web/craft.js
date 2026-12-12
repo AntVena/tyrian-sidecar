@@ -18,7 +18,8 @@
   S.craftQty = S.craftQty || 1;
   S.craftAlt = S.craftAlt || {};   // item id -> which recipe to use when there are several
   S.craftFavs = S.craftFavs || []; // [{id, name, alt, v}]: favourite recipes, v = which way to make it (e.g. Gift of Maguuma Mastery)
-  S.craftPath = Array.isArray(S.craftPath) ? S.craftPath : [];   // [{id, q}]: the parts opened under the recipe, in order
+  S.craftPath = Array.isArray(S.craftPath) ? S.craftPath : [];
+  S.craftMix = S.craftMix || {};   // item id -> true: split its crafts over its recipes, whichever mix is cheapest on the TP   // [{id, q}]: the parts opened under the recipe, in order
   const focus = () => S.craftPath[S.craftPath.length - 1] || { id: S.craftRoot, q: S.craftQty };
   let R = null;                    // {v, items:{key:{n,i,b,cur}}, rec:{key:[{src,out,ins:[{id,n}]}]}, wiki:{name:key|0}}
   let OWN = null, PRICE = {}, busy = false;
@@ -232,6 +233,65 @@
   const srcBtn = (n) => (n.rem > 0 && typeof n.id === 'number' && !price(n.id) && R.items[n.id] && R.items[n.id].b && !n.kids.length
     ? `<button class="link csrcb${srcOpen.has(n.id) ? ' on' : ''}" data-csrc="${n.id}" title="Vendors that sell it, and what your spare currencies (after this recipe) could buy">${ic('vendor')}</button>` : '');
 
+  // ---- cheapest mix ----------------------------------------------------------------------------
+  // Some items have several recipes that differ in one ingredient only (Mystic Curio: 35 of any one T6
+  // fine material). Buying 3,500 of one runs deep into its sell listings; splitting the crafts over the
+  // recipes can cost far less. The plan walks each material's live sell listings (what's actually for
+  // sale, at each price) and gives every craft to the recipe whose next batch is cheapest right now.
+  const BOOK = {}, bookWant = new Set();
+  const coinsTxt = (c) => coins(c).replace(/<[^>]+>/g, '');
+  // The recipes of an item that share every ingredient but one -> [{ri, id, n}], or null.
+  function variants(id) {
+    const cur = pick(id); if (!cur) return null;
+    const forge = (r) => r.src === 'Mystic Forge', rs = (R.rec[id] || []).filter((r) => forge(r) === forge(cur) && r.out === cur.out);
+    if (rs.length < 2) return null;
+    const key = (x) => x.id + '×' + x.n, common = rs[0].ins.map(key).filter((k) => rs.every((r) => r.ins.some((x) => key(x) === k)));
+    const out = [];
+    for (const r of rs) {
+      const odd = r.ins.filter((x) => !common.includes(key(x)));
+      if (odd.length !== 1 || r.ins.length !== common.length + 1) return null;
+      out.push({ ri: (R.rec[id] || []).indexOf(r), id: odd[0].id, n: odd[0].n });
+    }
+    return new Set(out.map((v) => v.id)).size === out.length ? out : null;
+  }
+  async function loadBooks() {
+    const ids = [...bookWant].filter((id) => !(id in BOOK)); bookWant.clear();
+    if (!ids.length) return;
+    for (const id of ids) BOOK[id] = null;   // asked
+    for (let i = 0; i < ids.length; i += 150) {
+      for (const l of await getJSON(`${API}/commerce/listings?ids=${ids.slice(i, i + 150).join(',')}`).catch(() => []))
+        BOOK[l.id] = (l.sells || []).map((x) => [x.unit_price, x.quantity]);
+    }
+    for (const id of ids) if (!BOOK[id]) BOOK[id] = [];
+    render();
+  }
+  // crafts: how many to make; vs: [{id, n, own}] -> {per: [{id, crafts, buy, cost}], short: crafts nobody can fill}
+  function mixPlan(vs, crafts) {
+    const st = vs.map((v) => ({ v, own: v.own, bi: 0, bq: (BOOK[v.id] || [])[0] ? BOOK[v.id][0][1] : 0, crafts: 0, buy: 0, cost: 0 }));
+    const take = (s, commit) => {    // cost of one more craft's worth from s; with commit, use it up
+      let need = s.v.n, own = Math.min(s.own, need), bi = s.bi, bq = s.bq, c = 0, buy = 0;
+      need -= own;
+      const book = BOOK[s.v.id] || [];
+      while (need > 0) {
+        if (bi >= book.length) return Infinity;
+        const t = Math.min(need, bq); c += t * book[bi][0]; buy += t; need -= t; bq -= t;
+        if (!bq) { bi++; bq = bi < book.length ? book[bi][1] : 0; }
+      }
+      if (commit) Object.assign(s, { own: s.own - own, bi, bq, crafts: s.crafts + 1, buy: s.buy + buy, cost: s.cost + c });
+      return c;
+    };
+    let short = 0;
+    for (let k = 0; k < crafts; k++) {
+      let best = null, bc = Infinity;
+      for (const s of st) { const c = take(s, false); if (c < bc) { bc = c; best = s; } }
+      if (!best) { short = crafts - k; break; }
+      take(best, true);
+    }
+    return { per: st.map((s) => ({ id: s.v.id, n: s.v.n, crafts: s.crafts, buy: s.buy, cost: s.cost })), short };
+  }
+  // What the whole recipe would cost made with only one of the recipes, from the same listings.
+  const onlyCost = (v, crafts) => { const p = mixPlan([v], crafts); return p.short ? Infinity : p.per[0].cost; };
+
   // ---- tree -----------------------------------------------------------------------------------
   // Owned items are used up as the walk meets them, so a step you already hold has no inputs left to show.
   // A tradeable step is only expanded when crafting it (from what you own plus bought inputs) costs
@@ -334,20 +394,71 @@
     return `<details class="cfold" data-fold="craftHaveOpen"${S.craftHaveOpen ? ' open' : ''}><summary title="Already on hand: ${ids.length} materials">✓ <span class="muted">${ids.length}</span></summary>
       <ul>${ids.map((id) => `<li>${icon(id)}<span class="cs-n">${esc(nm(id))}</span><span class="small muted" title="${num(got[id])} needed, ${num((OWN && OWN.held[ownKey(id)]) || 0)} owned">${num(got[id])} / ${num((OWN && OWN.held[ownKey(id)]) || 0)}</span></li>`).join('')}</ul></details>`;
   }
+  // One item with interchangeable recipes: a toggle, and when it's on, how many crafts go to each.
+  function mixHTML(m) {
+    const name = esc(nm(m.id)), tip = `${name} ×${num(m.g.crafts)} can be made ${m.g.vs.length} ways (${m.g.vs.map((v) => `${v.n} ${esc(nm(v.id))}`).join(', ')}). `
+      + (m.on ? 'Showing the cheapest mix from the TP sell listings: click to buy only the recipe in the table' : 'Click to split it over whichever recipes are cheapest from the TP sell listings');
+    const head = `<h3><button class="cmix${m.on ? ' on' : ''}" data-cmix="${m.id}" title="${tip}">⇄ ${name} <span class="muted">×${num(m.g.crafts)}</span></button></h3>`;
+    if (!m.on) return head;
+    if (m.wait) return head + `<p class="muted small">${ic('tp')} …</p>`;
+    const total = m.plan.per.reduce((a, x) => a + x.cost, 0), best = Math.min(...m.only.map((o) => o.cost));
+    const rows = m.plan.per.filter((x) => x.crafts).sort((a, b) => b.crafts - a.crafts).map((x) => {
+      const o = m.only.find((y) => y.id === x.id);
+      return `<li>${icon(x.id)}<span class="cs-n"><b>${num(x.crafts)}</b>× <span class="muted">${num(x.n)}</span> ${esc(nm(x.id))}</span>`
+        + `<span class="small muted" title="Buy ${num(x.buy)} (${num(x.crafts * x.n - x.buy)} from what you own) · all ${num(m.g.crafts)} from this one recipe: ${o.cost === Infinity ? 'not enough for sale' : coinsTxt(o.cost)}">${num(x.buy)} · ${coins(x.cost)}</span></li>`;
+    }).join('');
+    const save = best === Infinity ? 'no single recipe has enough for sale' : best > total ? `saves ${coinsTxt(best - total)} on the best single recipe` : 'one recipe is cheapest';
+    return head + `<ul class="cmixl">${rows}</ul><p class="small muted" title="${esc(save)}">${coins(total)}${best > total && best !== Infinity ? ` · <span class="good">−${coins(best - total)}</span>` : ''}${m.plan.short ? ` · <span class="bad">${num(m.plan.short)} short</span>` : ''}</p>`;
+  }
   // "Missing something?": everything still to get, merged by item, with what buying it costs.
   function missingHTML(root) {
     const get = {};
     const walk = (n) => { if (!n.kids.length && n.rem) get[n.id] = (get[n.id] || 0) + n.rem; n.kids.forEach(walk); };
     walk(root);
+    // Items made several times whose recipes differ in one ingredient: how many crafts in all, and
+    // what the recipe on screen takes of its odd ingredient (owned and still to get).
+    const groups = {};
+    const find = (n) => {
+      if (n.r && n.kids.length) {
+        const vs = variants(n.id), i = vs ? n.r.ins.findIndex((x) => vs.some((v) => v.id === x.id)) : -1, odd = i >= 0 && n.kids[i];
+        if (odd && !odd.kids.length) {
+          const g = groups[n.id] = groups[n.id] || { vs, crafts: 0, odd: odd.id, rem: 0, have: 0 };
+          g.crafts += n.crafts; g.rem += odd.rem; g.have += odd.have;
+        }
+      }
+      n.kids.forEach(find);
+    };
+    find(root);
+    const extra = {}, mixes = [];
+    const left = OWN && Object.keys(OWN.held).length ? spare() : {};
+    for (const [id, g] of Object.entries(groups)) {
+      if (g.crafts < 2) continue;
+      const on = !!S.craftMix[id], miss = g.vs.filter((v) => !(v.id in BOOK));
+      const m = { id, g, on };
+      mixes.push(m);
+      if (!on) continue;
+      if (miss.length) { miss.forEach((v) => bookWant.add(v.id)); m.wait = true; continue; }
+      // what you own of each odd ingredient that nothing else in the recipe needs (plus what this step already took)
+      const vs = g.vs.map((v) => ({ id: v.id, n: v.n, own: Math.max(0, left[v.id] || 0) + (v.id === g.odd ? g.have : 0) }));
+      m.plan = mixPlan(vs, g.crafts);
+      m.only = vs.map((v) => ({ id: v.id, cost: onlyCost(v, g.crafts) }));
+      get[g.odd] -= g.rem; if (get[g.odd] <= 0) delete get[g.odd];
+      for (const x of m.plan.per) if (x.buy) { extra[x.id] = extra[x.id] || { n: 0, cost: 0 }; extra[x.id].n += x.buy; extra[x.id].cost += x.cost; }
+    }
+    if (bookWant.size) setTimeout(loadBooks);
+    for (const [id, x] of Object.entries(extra)) get[id] = (get[id] || 0) + x.n;
+    // a mixed material's cost comes from its listings; the rest of it at the lowest price
+    const costOf = (id, n) => (extra[id] ? extra[id].cost + price(id).sell * (n - extra[id].n) : price(id).sell * n);
     const buy = [], earn = [];
     for (const [id, n] of Object.entries(get)) (price(id) ? buy : earn).push({ id, n });
-    if (!buy.length && !earn.length) return '';
-    buy.sort((a, b) => price(b.id).sell * b.n - price(a.id).sell * a.n);
-    const now = buy.reduce((a, x) => a + price(x.id).sell * x.n, 0), ord = buy.reduce((a, x) => a + (price(x.id).buy + 1) * x.n, 0);
+    if (!buy.length && !earn.length && !mixes.length) return '';
+    buy.sort((a, b) => costOf(b.id, b.n) - costOf(a.id, a.n));
+    const now = buy.reduce((a, x) => a + costOf(x.id, x.n), 0), ord = buy.reduce((a, x) => a + (price(x.id).buy + 1) * x.n, 0);
     const li = (x, extra) => `<li>${icon(x.id)}<span class="cs-n"><b>${num(x.n)}</b> ${esc(nm(x.id))}</span>${extra}</li>`;
     return `<details class="cfold" data-fold="craftMissOpen"${S.craftMissOpen ? ' open' : ''}><summary title="Missing: ${buy.length} to buy on the TP (${esc(coins(now).replace(/<[^>]+>/g, ''))}), ${earn.length} to earn or collect">${[buy.length && `${ic('buy')} ${buy.length} · ${coins(now)}`, earn.length && `earn ${earn.length}`].filter(Boolean).join(' · ')}</summary>
       ${buy.length ? `<h3 title="Buy on the TP: ${esc(coins(now).replace(/<[^>]+>/g, ''))} now, ~${esc(coins(ord).replace(/<[^>]+>/g, ''))} with buy orders">${ic('buy')} TP <span class="muted small">${coins(now)} · orders ~${coins(ord)}</span></h3>
-        <ul>${buy.map((x) => li(x, `<span class="small">${coins(price(x.id).sell * x.n)}</span><button class="link ctp" data-ctp="${esc(nm(x.id))}" title="Open ${esc(nm(x.id))} in the Trading Post: prices, and ☆ to watch it">${ic('tp')}</button>`)).join('')}</ul>` : ''}
+        <ul>${buy.map((x) => li(x, `<span class="small"${extra[x.id] ? ` title="${num(extra[x.id].n)} of these priced from the TP listings (the cheapest mix)"` : ''}>${extra[x.id] ? '⇄ ' : ''}${coins(costOf(x.id, x.n))}</span><button class="link ctp" data-ctp="${esc(nm(x.id))}" title="Open ${esc(nm(x.id))} in the Trading Post: prices, and ☆ to watch it">${ic('tp')}</button>`)).join('')}</ul>` : ''}
+      ${mixes.map(mixHTML).join('')}
       ${earn.length ? `<h3 title="Earn or collect: not sold on the TP">Earn or collect</h3>
         <ul>${earn.map((x) => li(x, `${srcBtn({ id: +x.id, rem: x.n, kids: [] })}<a href="#" class="small wk" data-open="${esc(wikiURL(nm(x.id)))}" title="How to get it (wiki)">${ic('wiki')}</a>`)
           + (srcOpen.has(+x.id) ? `<li class="csrc-li">${srcHTML(+x.id, x.n)}</li>` : '')).join('')}</ul>` : ''}
@@ -405,7 +516,7 @@
       OWN = await loadOwned().catch((e) => ({ held: {}, note: 'Could not read your account: ' + e.message }));
       await currencyKeys().catch(() => null);   // once: wallet currencies by name (cached)
       const f = focus(), keys = await resolveTree(f.id, f.q);
-      PRICE = {};
+      PRICE = {}; for (const k in BOOK) delete BOOK[k];
       await loadPrices(keys);   // only what's on screen
       render();
     } catch (e) { st('Could not load recipes: ' + e.message); }
@@ -430,6 +541,13 @@
     const v = e.target.closest('[data-cvar]'), fv = e.target.closest('[data-cfav]');
     const go = e.target.closest('[data-cfavgo]'), rm = e.target.closest('[data-cfavrm]');
     const dr = e.target.closest('[data-cdrill]'), cr = e.target.closest('[data-ccrumb]'), tp = e.target.closest('[data-ctp]');
+    const mx = e.target.closest('[data-cmix]');
+    if (mx) {  // split an item's crafts over its interchangeable recipes, or not
+      e.preventDefault();
+      const id = mx.dataset.cmix;
+      if (S.craftMix[id]) delete S.craftMix[id]; else S.craftMix[id] = true;
+      store.save(); render(); return;
+    }
     const sb = e.target.closest('[data-csrc]');
     if (sb) {  // a material's vendors: read them the first time it's opened
       e.preventDefault(); e.stopPropagation();

@@ -457,7 +457,7 @@
     const alts = n.id === focus().id ? 0 : (R.rec[n.id] || []).filter((x) => (x.src === 'Mystic Forge') === forge).length;   // the item on screen's are named above the table
     const disc = r.src.match(/^(.*?)\s*(\d+)$/), parts = disc ? disc[1].split(' / ') : [];
     const where = forge ? ic('forge') : vendor ? ic('vendor') : `${ic('craft')} ${parts.length > 1 ? `${esc(parts[0])} +${parts.length - 1}` : esc(disc ? disc[1] : r.src)}${disc ? ' · ' + disc[2] : ''}`;
-    return `${n.ready ? '<span class="cready" title="Ready to make: every input on hand">' + ic('craft') + '✓</span> ' : ''}<span title="${esc(forge ? 'Mystic Forge' : vendor ? 'Vendor exchange' + (r.who && r.who.length ? ': ' + r.who.slice(0, 6).join(', ') + (r.who.length > 6 ? ` +${r.who.length - 6}` : '') : '') : 'Craft: ' + r.src)}">${where}</span>`
+    return `${n.ready ? `<span class="cready" title="Every input on hand: ready to ${forge ? 'forge' : vendor ? 'trade for' : 'craft'}">✓</span> ` : ''}<span title="${esc(forge ? 'Mystic Forge' : vendor ? 'Vendor exchange' + (r.who && r.who.length ? ': ' + r.who.slice(0, 6).join(', ') + (r.who.length > 6 ? ` +${r.who.length - 6}` : '') : '') : 'Craft: ' + r.src)}">${where}</span>`
       + sheetHTML(r) + `${n.mixed ? ' <span class="cmixt" title="Made with the cheapest mix of its recipes (⇄ in the cart): one row per recipe used">⇄</span>' : ''}${r.out > 1 ? ` <span title="Makes ${r.out} each time">×${r.out}</span>` : ''}${alts > 1 ? ` <button class="link calt" data-calt="${n.id}" title="${alts} ways to make this: show another recipe">${ic('alt')}</button>` : ''}`;
   }
   function stepCell(n) {

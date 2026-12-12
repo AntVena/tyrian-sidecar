@@ -167,17 +167,85 @@
     for (const id of ids) if (!(id in PRICE)) PRICE[id] = null;
   }
 
+  // ---- vendors --------------------------------------------------------------------------------
+  // Who sells an item and for what, from the wiki's vendor data (one query, only when you open the list).
+  // Costs name a currency ("Volatile Magic", "Coin") or an item ("Memory of Battle"): currencies map to the
+  // wallet ('c<id>') through one cached list of every currency, items through their wiki page.
+  const SRC_TTL = 7 * 864e5, srcOpen = new Set();
+  async function currencyKeys() {
+    if (R.curs) return R.curs;
+    const all = await getJSON(`${API}/currencies?ids=all`);
+    R.curs = {};
+    for (const c of all) if (c.name) { R.curs[c.name] = 'c' + c.id; R.items['c' + c.id] = { n: c.name, i: c.icon, b: true, cur: true }; }
+    return R.curs;
+  }
+  async function vendorSources(id) {
+    R.src = R.src || {};
+    const have = R.src[id];
+    if (have && Date.now() - have.t < SRC_TTL) return have;
+    const q = `[[Sells item::${nm(id)}]][[Has vendor.Is historical::N]]|?Has vendor|?Has item cost|?Has item quantity|?Is historical`
+      + '|?Has daily purchase cap|?Has weekly purchase cap|limit=200';
+    const [j, curs] = await Promise.all([wikiJSON(WIKI_API + '?action=ask&format=json&origin=*&query=' + encodeURIComponent(q)), currencyKeys()]);
+    if (j.error) throw new Error('wiki vendor query failed');
+    const rows = Object.values((j.query && j.query.results) || {}).map((v) => v.printouts).filter((p) => !/^t/i.test((p['Is historical'] || [])[0] || ''));
+    const names = new Set();
+    for (const p of rows) for (const c of p['Has item cost'] || []) { const n = c['Has item currency'].item[0]; if (!curs[n]) names.add(n); }
+    await resolveNames([...names]);
+    const key = (n) => curs[n] || R.wiki[n] || 'w:' + n;
+    // the same deal at many vendors (100 Volatile Magic + 96c, at every Lake Doric vendor) is one row
+    const deals = {};
+    for (const p of rows) {
+      const cost = (p['Has item cost'] || []).map((c) => ({ k: key(c['Has item currency'].item[0]), n: +c['Has item value'].item[0] || 0 }))
+        .filter((c) => c.n > 0).sort((a, b) => String(a.k).localeCompare(String(b.k)));
+      const out = +(p['Has item quantity'] || [1])[0] || 1, day = (p['Has daily purchase cap'] || [])[0], week = (p['Has weekly purchase cap'] || [])[0];
+      const sig = JSON.stringify([cost, out, day, week]), who = ((p['Has vendor'] || [])[0] || {}).fulltext || '?';
+      (deals[sig] = deals[sig] || { cost, out, cap: day ? [+day, 'day'] : week ? [+week, 'week'] : null, who: [] }).who.push(who);
+    }
+    await itemInfo([...new Set(Object.values(deals).flatMap((d) => d.cost.map((c) => c.k)).filter((k) => !String(k).startsWith('w:')))]);
+    R.src[id] = { t: Date.now(), deals: Object.values(deals) };
+    saveR();
+    return R.src[id];
+  }
+  // What's left of everything you own once the whole recipe (not just the part on screen) has taken its share.
+  const spare = () => build(S.craftRoot, S.craftQty, false, true).left;
+  // A material's vendors, best for you first: how many of each deal your spare currencies pay for.
+  function srcHTML(id, need) {
+    const d = R.src && R.src[id];
+    if (!d) return `<div class="csrc muted small">${ic('vendor')} …</div>`;
+    if (!d.deals.length) return `<div class="csrc muted small" title="The wiki lists no current vendor for it">${ic('vendor')} ∅</div>`;
+    const left = OWN && Object.keys(OWN.held).length ? spare() : null;
+    const cname = (k) => (R.items[k] && R.items[k].n) || String(k).replace(/^w:/, '');
+    const rows = d.deals.map((x) => {
+      const can = left ? Math.min(...x.cost.map((c) => Math.floor(Math.max(0, left[c.k] || 0) / c.n)), x.cap ? x.cap[0] : Infinity) : 0;
+      return Object.assign({ can: can === Infinity ? 0 : can }, x);
+    }).sort((a, b) => b.can * b.out - a.can * a.out || a.cost.length - b.cost.length);
+    const shown = rows.filter((x, i) => x.can || i < 8), more = rows.length - shown.length;
+    return `<div class="csrc">${shown.map((x) => {
+      const got = x.can * x.out, spareTip = left ? ' · spare after this recipe: ' + x.cost.map((c) => `${num(Math.max(0, left[c.k] || 0))} ${cname(c.k)}`).join(', ') : '';
+      const cost = x.cost.map((c) => (c.k === 'c1' ? coins(c.n) : `<span class="cc" title="${esc(cname(c.k))}">${icon(c.k) || esc(cname(c.k)) + ' '}${num(c.n)}</span>`)).join(' ');
+      const tip = `${x.who.slice(0, 6).join(', ')}${x.who.length > 6 ? ` +${x.who.length - 6}` : ''}${x.cap ? ` · ${x.cap[0]} per ${x.cap[1]}` : ''}${spareTip}`;
+      return `<div class="csrc-row${left && !x.can ? ' dim' : ''}" title="${esc(tip)}">${cost}<span class="muted">→ ${num(x.out)}</span>${x.cap ? `<span class="chip">${x.cap[0]}/${x.cap[1][0]}</span>` : ''}`
+        + (left ? `<b class="csrc-can${got >= need ? ' ok' : ''}" title="Your spare currency buys ${num(x.can)} of these: ${num(got)} ${esc(nm(id))}${got >= need ? ', enough' : ` of the ${num(need)} you still need`}">×${num(x.can)}</b>` : '') + '</div>';
+    }).join('')}${more ? `<div class="muted small" title="${more} more vendor deals${left ? ' your spare currency can\'t pay for' : ''}">+${more}</div>` : ''}</div>`;
+  }
+  const srcAfter = (n) => (srcOpen.has(n.id) && n.rem > 0 ? srcHTML(n.id, n.rem) : '');
+  // The vendor button, on materials that aren't on the TP (bound, so earned or bought with currencies).
+  const srcBtn = (n) => (n.rem > 0 && typeof n.id === 'number' && !price(n.id) && R.items[n.id] && R.items[n.id].b && !n.kids.length
+    ? `<button class="link csrcb${srcOpen.has(n.id) ? ' on' : ''}" data-csrc="${n.id}" title="Vendors that sell it, and what your spare currencies (after this recipe) could buy">${ic('vendor')}</button>` : '');
+
   // ---- tree -----------------------------------------------------------------------------------
   // Owned items are used up as the walk meets them, so a step you already hold has no inputs left to show.
   // A tradeable step is only expanded when crafting it (from what you own plus bought inputs) costs
   // less than buying it outright; otherwise it's a "buy" leaf.
-  function build(root, qty, full) {
+  // Recipes name currencies by their old item (Spirit Shard is item 69910); what you hold is in the wallet.
+  const ownKey = (id) => (R.curs && R.items[id] && !R.items[id].cur && R.curs[R.items[id].n]) || id;
+  function build(root, qty, full, all) {
     const left = Object.assign({}, OWN ? OWN.held : {});
     const walk = (id, need, path) => {
-      const have = Math.min(left[id] || 0, need); left[id] = (left[id] || 0) - have;
+      const k = ownKey(id), have = Math.min(left[k] || 0, need); left[k] = (left[k] || 0) - have;
       const n = { id, need, have, rem: need - have, kids: [], r: null, crafts: 0 }, p = price(id);
       n.cost = n.rem ? (p ? p.sell * n.rem : Infinity) : 0;
-      const r = pick(id), deep = path.length >= VIEW_DEPTH;
+      const r = pick(id), deep = !all && path.length >= VIEW_DEPTH;
       if (r && n.rem > 0 && !NO_EXPAND.has(id) && !path.includes(id) && path.length < MAX_DEPTH) {
         if (deep) n.more = true;                       // has a recipe, but below what's shown: › opens it
         else {
@@ -195,7 +263,9 @@
       n.ready = n.kids.length > 0 && n.kids.every((k) => k.rem === 0);
       return n;
     };
-    return walk(root, qty, []);
+    const out = walk(root, qty, []);
+    out.left = left;
+    return out;
   }
   const leaves = (n) => n.kids.length ? n.kids.reduce((a, k) => a + leaves(k), 0) : 1;
   const height = (n) => n.kids.length ? 1 + Math.max(...n.kids.map(height)) : 0;
@@ -216,7 +286,7 @@
   function ingCell(n) {
     if (n.sum) return `<td class="ing sum" title="${n.sum === 1 ? 'Input' : `All ${n.sum} inputs`} on hand">✓ ${n.sum > 1 ? '×' + n.sum : ''}</td>`;
     const name = esc(nm(n.id));
-    return `<td class="ing${n.more ? ' more' : ''}" data-ccopy="${name}" title="Click to copy the name for the TP search"><div class="crow"><span class="cname">${name}</span>${drill(n)}${bar(n.have, n.need)}</div></td>`;
+    return `<td class="ing${n.more ? ' more' : ''}" data-ccopy="${name}" title="Click to copy the name for the TP search"><div class="crow"><span class="cname">${name}</span>${drill(n)}${srcBtn(n)}${bar(n.have, n.need)}</div>${srcAfter(n)}</td>`;
   }
   // How a step is made, as icons: ✓ ready · forge / vendor / hammer + discipline · ×N per craft · shuffle = other recipe
   function howHTML(n) {
@@ -240,7 +310,7 @@
     const node = (n) => {
       if (n.sum) return `<div class="tleaf sum" title="${n.sum === 1 ? 'Input' : `All ${n.sum} inputs`} on hand">✓ ${n.sum > 1 ? '×' + n.sum : ''}</div>`;
       const name = esc(nm(n.id));
-      if (!n.kids.length) return `<div class="tleaf${n.more ? ' more' : ''}" data-ccopy="${name}" title="Click to copy the name for the TP search">${icon(n.id)}<span class="cname">${name}</span>${drill(n)}${bar(n.have, n.need)}</div>`;
+      if (!n.kids.length) return `<div class="tleaf${n.more ? ' more' : ''}" data-ccopy="${name}" title="Click to copy the name for the TP search">${icon(n.id)}<span class="cname">${name}</span>${drill(n)}${srcBtn(n)}${bar(n.have, n.need)}</div>${srcAfter(n)}`;
       return `<details class="tnode" open><summary class="tstep${n.ready ? ' ready' : ''}"><div class="crow">${icon(n.id)}<span class="cname"><b>${name}</b></span>${drill(n)}${bar(n.have, n.need)}</div>`
         + `<div class="cn-s">${howHTML(n)}</div></summary><div class="tkids">${n.kids.map(node).join('')}</div></details>`;
     };
@@ -274,7 +344,7 @@
     const ids = Object.keys(got);
     if (!ids.length) return '';
     return `<details class="cfold" data-fold="craftHaveOpen"${S.craftHaveOpen ? ' open' : ''}><summary title="Already on hand: ${ids.length} materials">✓ <span class="muted">${ids.length}</span></summary>
-      <ul>${ids.map((id) => `<li>${icon(id)}<span class="cs-n">${esc(nm(id))}</span><span class="small muted" title="${num(got[id])} needed, ${num((OWN && OWN.held[id]) || 0)} owned">${num(got[id])} / ${num((OWN && OWN.held[id]) || 0)}</span></li>`).join('')}</ul></details>`;
+      <ul>${ids.map((id) => `<li>${icon(id)}<span class="cs-n">${esc(nm(id))}</span><span class="small muted" title="${num(got[id])} needed, ${num((OWN && OWN.held[ownKey(id)]) || 0)} owned">${num(got[id])} / ${num((OWN && OWN.held[ownKey(id)]) || 0)}</span></li>`).join('')}</ul></details>`;
   }
   // "Missing something?": everything still to get, merged by item, with what buying it costs.
   function missingHTML(root) {
@@ -296,7 +366,8 @@
       ${make.length ? `<h3 title="Made from other things: open one (›) to see its recipe">${ic('craft')} Make</h3>
         <ul>${make.map((x) => li(x, dr(x))).join('')}</ul>` : ''}
       ${earn.length ? `<h3 title="Earn or collect: not sold on the TP">Earn or collect</h3>
-        <ul>${earn.map((x) => li(x, `${deeper[x.id] ? dr(x) : ''}<a href="#" class="small wk" data-open="${esc(wikiURL(nm(x.id)))}" title="How to get it (wiki)">${ic('wiki')}</a>`)).join('')}</ul>` : ''}
+        <ul>${earn.map((x) => li(x, `${deeper[x.id] ? dr(x) : ''}${srcBtn({ id: +x.id, rem: x.n, kids: [] })}<a href="#" class="small wk" data-open="${esc(wikiURL(nm(x.id)))}" title="How to get it (wiki)">${ic('wiki')}</a>`)
+          + (srcOpen.has(+x.id) ? `<li class="csrc-li">${srcHTML(+x.id, x.n)}</li>` : '')).join('')}</ul>` : ''}
     </details>`;
   }
 
@@ -349,7 +420,7 @@
       return `<section class="csec${done ? ' done' : ''}">${head}${body}</section>`;
     };
     const left = mats.filter((k) => k.rem > 0);
-    const matCard = left.length ? `<section class="csec"><div class="csh"><span class="cname"><b>Materials</b></span></div><div class="ctree">${left.map((k) => `<div class="tleaf" data-ccopy="${esc(nm(k.id))}" title="Click to copy the name for the TP search">${icon(k.id)}<span class="cname">${esc(nm(k.id))}</span>${swaps(k)}${bar(k.have, k.need)}</div>`).join('')}</div></section>` : '';
+    const matCard = left.length ? `<section class="csec"><div class="csh"><span class="cname"><b>Materials</b></span></div><div class="ctree">${left.map((k) => `<div class="tleaf" data-ccopy="${esc(nm(k.id))}" title="Click to copy the name for the TP search">${icon(k.id)}<span class="cname">${esc(nm(k.id))}</span>${swaps(k)}${srcBtn(k)}${bar(k.have, k.need)}</div>${srcAfter(k)}`).join('')}</div></section>` : '';
     return `<div class="cparts">${steps.filter((k) => k.rem > 0).map(card).join('')}${matCard}${steps.filter((k) => k.rem === 0).map(card).join('')}</div>`;
   }
   // Favourite recipes, as a row of chips under the search box.
@@ -379,6 +450,7 @@
       if (full) { R = { v: CV, items: {}, rec: {}, wiki: {} }; }
       st('Counting what you own…');
       OWN = await loadOwned().catch((e) => ({ held: {}, note: 'Could not read your account: ' + e.message }));
+      await currencyKeys().catch(() => null);   // once: wallet currencies by name (cached)
       const f = focus(), keys = await resolveTree(f.id, f.q);
       PRICE = {};
       await loadPrices(keys);   // only what's on screen
@@ -405,7 +477,16 @@
     const v = e.target.closest('[data-cvar]'), fv = e.target.closest('[data-cfav]');
     const go = e.target.closest('[data-cfavgo]'), rm = e.target.closest('[data-cfavrm]');
     const dr = e.target.closest('[data-cdrill]'), cr = e.target.closest('[data-ccrumb]'), tp = e.target.closest('[data-ctp]');
-    if (tp) {  // a material to buy: open it in the Trading Post
+    const sb = e.target.closest('[data-csrc]');
+    if (sb) {  // a material's vendors: read them the first time it's opened
+      e.preventDefault(); e.stopPropagation();
+      const id = +sb.dataset.csrc;
+      if (srcOpen.has(id)) { srcOpen.delete(id); render(); return; }
+      srcOpen.add(id); render();
+      if (!(R.src && R.src[id] && Date.now() - R.src[id].t < SRC_TTL)) {
+        vendorSources(id).then(render, (er) => { srcOpen.delete(id); render(); st('Could not read vendors: ' + er.message); });
+      }
+    } else if (tp) {  // a material to buy: open it in the Trading Post
       e.preventDefault(); if (window.tpShowItem) window.tpShowItem(tp.dataset.ctp);
     } else if (dr) {  // open a part on its own
       e.preventDefault(); e.stopPropagation();

@@ -11,9 +11,7 @@
   const CV = 3;                    // recipe cache version
   const EXORDIUM = 90551;
   const MAX_DEPTH = 12;
-  // Only this many levels under the item on screen are read and shown; anything deeper is a › to open.
-  // Opening a part (›) shows it on its own, like a search for it, with a breadcrumb back.
-  const VIEW_DEPTH = 3;
+  // The table goes all the way down to base materials; › on a step shows it on its own, with a breadcrumb back.
   // Bound materials whose wiki forge recipes are gambles or detours, not how you'd get them.
   const NO_EXPAND = new Set([19925 /* Obsidian Shard */, 19675 /* Mystic Clover */]);
   S.craftRoot = S.craftRoot || EXORDIUM;
@@ -118,21 +116,20 @@
 
   const pick = (id) => { const rs = (!NO_EXPAND.has(id) && R.rec[id]) || []; return rs.length ? rs[Math.min(S.craftAlt[id] || 0, rs.length - 1)] : null; };
   // Fetch recipes only for steps you still need (after what you own), one tree level per round, all the
-  // way down: the table shows three levels, but the shopping list totals the base materials of the whole
-  // thing. Recipes are cached, so this reads the wiki once per recipe, not per visit.
+  // way down to base materials. Recipes are cached, so this reads the wiki once per recipe, not per visit.
   async function resolveTree(root, qty) {
     await itemInfo([root]);
     for (let d = 0; d < MAX_DEPTH; d++) {
       const open = new Set();
       const find = (n) => { if (n.unread) open.add(n.id); n.kids.forEach(find); };
-      find(build(root, qty, true, true));
+      find(build(root, qty, true));
       if (!open.size) break;
       st(`Reading recipes… (level ${d + 1})`);
       await recipes([...open]);
     }
     // Names, icons and tradeability for everything in the tree, in one go.
     const all = new Set(); const add = (n) => { all.add(n.id); n.kids.forEach(add); };
-    add(build(root, qty, true, true));
+    add(build(root, qty, true));
     for (const id of all) for (const r of R.rec[id] || []) for (const x of r.ins) all.add(x.id);
     await itemInfo([...all]);
     saveR();
@@ -209,7 +206,7 @@
     return R.src[id];
   }
   // What's left of everything you own once the whole recipe (not just the part on screen) has taken its share.
-  const spare = () => build(S.craftRoot, S.craftQty, false, true).left;
+  const spare = () => build(S.craftRoot, S.craftQty).left;
   // A material's vendors, best for you first: how many of each deal your spare currencies pay for.
   function srcHTML(id, need) {
     const d = R.src && R.src[id];
@@ -241,27 +238,24 @@
   // less than buying it outright; otherwise it's a "buy" leaf.
   // Recipes name currencies by their old item (Spirit Shard is item 69910); what you hold is in the wallet.
   const ownKey = (id) => (R.curs && R.items[id] && !R.items[id].cur && R.curs[R.items[id].n]) || id;
-  function build(root, qty, full, all) {
+  function build(root, qty, full) {
     const left = Object.assign({}, OWN ? OWN.held : {});
     const walk = (id, need, path) => {
       const k = ownKey(id), have = Math.min(left[k] || 0, need); left[k] = (left[k] || 0) - have;
       const n = { id, need, have, rem: need - have, kids: [], r: null, crafts: 0 }, p = price(id);
       n.cost = n.rem ? (p ? p.sell * n.rem : Infinity) : 0;
-      const r = pick(id), deep = !all && path.length >= VIEW_DEPTH;
+      const r = pick(id);
       if (r && n.rem > 0 && !NO_EXPAND.has(id) && !path.includes(id) && path.length < MAX_DEPTH) {
-        if (deep) n.more = true;                       // has a recipe, but below what's shown: › opens it
-        else {
-          const snap = p && Object.assign({}, left), crafts = Math.ceil(n.rem / r.out);
-          const kids = r.ins.map((x) => walk(x.id, x.n * crafts, path.concat(id)));
-          const cc = kids.reduce((a, k) => a + k.cost, 0), unknown = kids.some((k) => k.unknown);
-          // only call a step cheaper to buy when every part of its cost is known
-          if (!full && p && !unknown && p.sell * n.rem <= cc) { Object.assign(left, snap); n.cheaper = true; }
-          else Object.assign(n, { r, crafts, kids, cost: cc, unknown });
-        }
+        const snap = p && Object.assign({}, left), crafts = Math.ceil(n.rem / r.out);
+        const kids = r.ins.map((x) => walk(x.id, x.n * crafts, path.concat(id)));
+        const cc = kids.reduce((a, k) => a + k.cost, 0), unknown = kids.some((k) => k.unknown);
+        // only call a step cheaper to buy when every part of its cost is known
+        if (!full && p && !unknown && p.sell * n.rem <= cc) { Object.assign(left, snap); n.cheaper = true; }
+        else Object.assign(n, { r, crafts, kids, cost: cc, unknown });
       } else if (n.rem > 0 && typeof id === 'number' && !NO_EXPAND.has(id) && !(id in R.rec)) {
-        if (deep) n.cut = true; else n.unread = true;  // recipe not read yet (read when shown, or when opened)
+        n.unread = true;                               // recipe not read yet
       }
-      if ((n.more || n.cut || n.unread) && !p) { n.cost = 0; n.unknown = true; }
+      if (n.unread && !p) { n.cost = 0; n.unknown = true; }
       n.ready = n.kids.length > 0 && n.kids.every((k) => k.rem === 0);
       return n;
     };
@@ -283,12 +277,12 @@
   const bar = (have, need) => `<span class="cbar" title="You have ${num(have)} of ${num(need)}${have < need ? `, ${num(need - have)} to go` : ''}">`
     + `<i style="width:${Math.min(100, Math.round(100 * have / need))}%"></i></span><span class="ccnt"><b>${num(have)}</b> / ${num(need)}</span>`;
   // › opens a part on its own: any step, and anything below what's shown that may have a recipe.
-  const canOpen = (n) => n.id !== focus().id && n.kids.length || n.more || (n.cut && R.items[n.id] && R.items[n.id].b);
-  const drill = (n) => (canOpen(n) ? `<button class="link cdrill" data-cdrill="${n.id}" data-cq="${n.need}" title="Show just ${esc(nm(n.id))}${n.more || n.cut ? ' (its recipe is read when you open it)' : ''}">›</button>` : '');
+  const canOpen = (n) => n.id !== focus().id && n.kids.length > 0;
+  const drill = (n) => (canOpen(n) ? `<button class="link cdrill" data-cdrill="${n.id}" data-cq="${n.need}" title="Show just ${esc(nm(n.id))}">›</button>` : '');
   function ingCell(n) {
     if (n.sum) return `<td class="ing sum" title="${n.sum === 1 ? 'Input' : `All ${n.sum} inputs`} on hand">✓ ${n.sum > 1 ? '×' + n.sum : ''}</td>`;
     const name = esc(nm(n.id));
-    return `<td class="ing${n.more ? ' more' : ''}" data-ccopy="${name}" title="Click to copy the name for the TP search"><div class="crow"><span class="cname">${name}</span>${drill(n)}${srcBtn(n)}${bar(n.have, n.need)}</div>${srcAfter(n)}</td>`;
+    return `<td class="ing" data-ccopy="${name}" title="Click to copy the name for the TP search"><div class="crow"><span class="cname">${name}</span>${drill(n)}${srcBtn(n)}${bar(n.have, n.need)}</div>${srcAfter(n)}</td>`;
   }
   // How a step is made, as icons: ✓ ready · forge / vendor / hammer + discipline · ×N per craft · shuffle = other recipe
   function howHTML(n) {
@@ -312,7 +306,7 @@
     const node = (n) => {
       if (n.sum) return `<div class="tleaf sum" title="${n.sum === 1 ? 'Input' : `All ${n.sum} inputs`} on hand">✓ ${n.sum > 1 ? '×' + n.sum : ''}</div>`;
       const name = esc(nm(n.id));
-      if (!n.kids.length) return `<div class="tleaf${n.more ? ' more' : ''}" data-ccopy="${name}" title="Click to copy the name for the TP search">${icon(n.id)}<span class="cname">${name}</span>${drill(n)}${srcBtn(n)}${bar(n.have, n.need)}</div>${srcAfter(n)}`;
+      if (!n.kids.length) return `<div class="tleaf" data-ccopy="${name}" title="Click to copy the name for the TP search">${icon(n.id)}<span class="cname">${name}</span>${drill(n)}${srcBtn(n)}${bar(n.have, n.need)}</div>${srcAfter(n)}`;
       return `<details class="tnode" open><summary class="tstep${n.ready ? ' ready' : ''}"><div class="crow">${icon(n.id)}<span class="cname"><b>${name}</b></span>${drill(n)}${bar(n.have, n.need)}</div>`
         + `<div class="cn-s">${howHTML(n)}</div></summary><div class="tkids">${n.kids.map(node).join('')}</div></details>`;
     };
@@ -351,22 +345,17 @@
     const get = {};
     const walk = (n) => { if (!n.kids.length && n.rem) get[n.id] = (get[n.id] || 0) + n.rem; n.kids.forEach(walk); };
     walk(root);
-    const buy = [], earn = [], make = [], deeper = {};
-    const mark = (n) => { if (!n.kids.length && (n.more || n.cut)) deeper[n.id] = n; n.kids.forEach(mark); };
-    mark(root);
-    for (const [id, n] of Object.entries(get)) (price(id) ? buy : deeper[id] && deeper[id].more ? make : earn).push({ id, n });
-    if (!buy.length && !earn.length && !make.length) return '';
+    const buy = [], earn = [];
+    for (const [id, n] of Object.entries(get)) (price(id) ? buy : earn).push({ id, n });
+    if (!buy.length && !earn.length) return '';
     buy.sort((a, b) => price(b.id).sell * b.n - price(a.id).sell * a.n);
     const now = buy.reduce((a, x) => a + price(x.id).sell * x.n, 0), ord = buy.reduce((a, x) => a + (price(x.id).buy + 1) * x.n, 0);
     const li = (x, extra) => `<li>${icon(x.id)}<span class="cs-n"><b>${num(x.n)}</b> ${esc(nm(x.id))}</span>${extra}</li>`;
-    const dr = (x) => `<button class="link cdrill" data-cdrill="${x.id}" data-cq="${x.n}" title="Show just ${esc(nm(x.id))}">›</button>`;
-    return `<details class="cfold" data-fold="craftMissOpen"${S.craftMissOpen ? ' open' : ''}><summary title="Missing: ${buy.length} to buy on the TP (${esc(coins(now).replace(/<[^>]+>/g, ''))}), ${make.length} to make (open them to see how), ${earn.length} to earn or collect">${[buy.length && `${ic('buy')} ${buy.length} · ${coins(now)}`, make.length && `${ic('craft')} ${make.length}`, earn.length && `earn ${earn.length}`].filter(Boolean).join(' · ')}</summary>
+    return `<details class="cfold" data-fold="craftMissOpen"${S.craftMissOpen ? ' open' : ''}><summary title="Missing: ${buy.length} to buy on the TP (${esc(coins(now).replace(/<[^>]+>/g, ''))}), ${earn.length} to earn or collect">${[buy.length && `${ic('buy')} ${buy.length} · ${coins(now)}`, earn.length && `earn ${earn.length}`].filter(Boolean).join(' · ')}</summary>
       ${buy.length ? `<h3 title="Buy on the TP: ${esc(coins(now).replace(/<[^>]+>/g, ''))} now, ~${esc(coins(ord).replace(/<[^>]+>/g, ''))} with buy orders">${ic('buy')} TP <span class="muted small">${coins(now)} · orders ~${coins(ord)}</span></h3>
         <ul>${buy.map((x) => li(x, `<span class="small">${coins(price(x.id).sell * x.n)}</span><button class="link ctp" data-ctp="${esc(nm(x.id))}" title="Open ${esc(nm(x.id))} in the Trading Post: prices, and ☆ to watch it">${ic('tp')}</button>`)).join('')}</ul>` : ''}
-      ${make.length ? `<h3 title="Made from other things: open one (›) to see its recipe">${ic('craft')} Make</h3>
-        <ul>${make.map((x) => li(x, dr(x))).join('')}</ul>` : ''}
       ${earn.length ? `<h3 title="Earn or collect: not sold on the TP">Earn or collect</h3>
-        <ul>${earn.map((x) => li(x, `${deeper[x.id] ? dr(x) : ''}${srcBtn({ id: +x.id, rem: x.n, kids: [] })}<a href="#" class="small wk" data-open="${esc(wikiURL(nm(x.id)))}" title="How to get it (wiki)">${ic('wiki')}</a>`)
+        <ul>${earn.map((x) => li(x, `${srcBtn({ id: +x.id, rem: x.n, kids: [] })}<a href="#" class="small wk" data-open="${esc(wikiURL(nm(x.id)))}" title="How to get it (wiki)">${ic('wiki')}</a>`)
           + (srcOpen.has(+x.id) ? `<li class="csrc-li">${srcHTML(+x.id, x.n)}</li>` : '')).join('')}</ul>` : ''}
     </details>`;
   }
@@ -403,12 +392,12 @@
   function render() {
     if (!R) return;
     renderFavs();
-    // the table stops three levels down; the shopping list and on-hand list count the whole recipe's base materials
-    const f = focus(), root = build(f.id, f.q), all = build(f.id, f.q, false, true);
+    // the table splits base materials by the step that uses them; the shopping and on-hand lists total them
+    const f = focus(), root = build(f.id, f.q);
     box.innerHTML = rootHead(root) + (root.rem === 0
       ? `<p class="cdone" title="You have it: nothing left to craft">✓ ${esc(nm(root.id))}${root.need > 1 ? ` ×${root.need}` : ''}</p>`
       : !root.kids.length ? `<p class="muted" title="No recipe on the wiki">∅ ${esc(nm(root.id))}</p>`
-      : `<div class="cfolds">${missingHTML(all)}${onHandHTML(all)}</div>` + (narrow.matches ? treeHTML(root) : tableHTML(root)));
+      : `<div class="cfolds">${missingHTML(root)}${onHandHTML(root)}</div>` + (narrow.matches ? treeHTML(root) : tableHTML(root)));
     for (const d of box.querySelectorAll('[data-fold]')) d.addEventListener('toggle', () => { S[d.dataset.fold] = d.open; store.save(); });
     st(OWN ? OWN.note : '');
   }

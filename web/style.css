@@ -661,3 +661,4 @@ button.cdrill { text-decoration: none; font-size: 15px; font-weight: 700; paddin
 .csh button.cdrill { margin-left: auto; font-size: 18px; }
 .more .cname { font-style: italic; }
 .csh .crow { display: inline-flex; align-items: center; gap: 6px; }
+button.ctp { text-decoration: none; padding: 0 2px 0 6px; }

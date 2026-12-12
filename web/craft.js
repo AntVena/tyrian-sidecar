@@ -292,7 +292,7 @@
     const dr = (x) => `<button class="link cdrill" data-cdrill="${x.id}" data-cq="${x.n}" title="Show just ${esc(nm(x.id))}">›</button>`;
     return `<details class="cfold" data-fold="craftMissOpen"${S.craftMissOpen ? ' open' : ''}><summary title="Missing: ${buy.length} to buy on the TP (${esc(coins(now).replace(/<[^>]+>/g, ''))}), ${make.length} to make (open them to see how), ${earn.length} to earn or collect">${[buy.length && `${ic('buy')} ${buy.length} · ${coins(now)}`, make.length && `${ic('craft')} ${make.length}`, earn.length && `earn ${earn.length}`].filter(Boolean).join(' · ')}</summary>
       ${buy.length ? `<h3 title="Buy on the TP: ${esc(coins(now).replace(/<[^>]+>/g, ''))} now, ~${esc(coins(ord).replace(/<[^>]+>/g, ''))} with buy orders">${ic('buy')} TP <span class="muted small">${coins(now)} · orders ~${coins(ord)}</span></h3>
-        <ul>${buy.map((x) => li(x, `<span class="small">${coins(price(x.id).sell * x.n)}</span>`)).join('')}</ul>` : ''}
+        <ul>${buy.map((x) => li(x, `<span class="small">${coins(price(x.id).sell * x.n)}</span><button class="link ctp" data-ctp="${esc(nm(x.id))}" title="Open ${esc(nm(x.id))} in the Trading Post: prices, and ☆ to watch it">${ic('tp')}</button>`)).join('')}</ul>` : ''}
       ${make.length ? `<h3 title="Made from other things: open one (›) to see its recipe">${ic('craft')} Make</h3>
         <ul>${make.map((x) => li(x, dr(x))).join('')}</ul>` : ''}
       ${earn.length ? `<h3 title="Earn or collect: not sold on the TP">Earn or collect</h3>
@@ -404,8 +404,10 @@
     const a = e.target.closest('[data-calt]'), c = e.target.closest('[data-ccopy]');
     const v = e.target.closest('[data-cvar]'), fv = e.target.closest('[data-cfav]');
     const go = e.target.closest('[data-cfavgo]'), rm = e.target.closest('[data-cfavrm]');
-    const dr = e.target.closest('[data-cdrill]'), cr = e.target.closest('[data-ccrumb]');
-    if (dr) {  // open a part on its own
+    const dr = e.target.closest('[data-cdrill]'), cr = e.target.closest('[data-ccrumb]'), tp = e.target.closest('[data-ctp]');
+    if (tp) {  // a material to buy: open it in the Trading Post
+      e.preventDefault(); if (window.tpShowItem) window.tpShowItem(tp.dataset.ctp);
+    } else if (dr) {  // open a part on its own
       e.preventDefault(); e.stopPropagation();
       S.craftPath.push({ id: +dr.dataset.cdrill, q: Math.max(1, +dr.dataset.cq || 1) }); store.save(); refresh(false); window.scrollTo(0, 0);
     } else if (cr) {   // back up the breadcrumb

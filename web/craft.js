@@ -8,7 +8,7 @@
    used for what it alone knows: names/icons, what you own, and prices. */
 'use strict';
 (() => {
-  const CV = 4;                    // recipe cache version
+  const CV = 5;                    // recipe cache version
   const EXORDIUM = 90551;
   const MAX_DEPTH = 12;
   // The table goes all the way down to base materials; › on a step shows it on its own, with a breadcrumb back.
@@ -113,6 +113,35 @@
       }
       // Crafting-station recipes first; forge ones (often promotions) are the alternatives.
       for (const id of part) R.rec[id] = (got[id] || []).sort((x, y) => x.forge - y.forge || x.at - y.at).map(({ src, out, ins, rid, sheet }) => ({ src, out, ins, rid, sheet }));
+    });
+    // What can't be crafted or forged and isn't on the TP is often bought from a vendor with currencies
+    // (Gift of Gliding: 300 each of three Heart of Thorns map currencies): those deals become its recipes.
+    await itemInfo(todo);
+    const vend = todo.filter((id) => !R.rec[id].length && R.items[id] && R.items[id].b && R.items[id].n);
+    const vb = [];
+    for (let i = 0; i < vend.length; i += 10) vb.push(vend.slice(i, i + 10));
+    await pool(vb, 4, async (part) => {
+      const byName = {}; for (const id of part) byName[R.items[id].n] = id;
+      const q = `[[Sells item::${Object.keys(byName).join('||')}]][[Has vendor.Is historical::N]]|?Sells item|?Has vendor|?Has item cost|?Has item quantity|?Is historical|limit=500`;
+      const j = await wikiJSON(WIKI_API + '?action=ask&format=json&origin=*&query=' + encodeURIComponent(q)).catch(() => null);
+      if (!j || j.error) return;
+      const curs = await currencyKeys().catch(() => ({}));
+      const rows = Object.values((j.query && j.query.results) || {}).map((v) => v.printouts).filter((p) => !/^t/i.test((p['Is historical'] || [])[0] || ''));
+      await resolveNames([...new Set(rows.flatMap((p) => (p['Has item cost'] || []).map((c) => c['Has item currency'].item[0])).filter((n) => !curs[n]))]);
+      const deals = {};
+      for (const p of rows) {
+        const id = byName[((p['Sells item'] || [])[0] || {}).fulltext]; if (!id) continue;
+        const ins = (p['Has item cost'] || []).map((c) => {
+          const n = c['Has item currency'].item[0], k = curs[n] || R.wiki[n] || 'w:' + n;
+          if (String(k).startsWith('w:')) NAMES[k] = n;
+          return { id: k, n: +c['Has item value'].item[0] || 0 };
+        }).filter((x) => x.n > 0).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+        if (!ins.length) continue;
+        const out = +(p['Has item quantity'] || [1])[0] || 1, sig = id + JSON.stringify([ins, out]), who = ((p['Has vendor'] || [])[0] || {}).fulltext || '';
+        (deals[sig] = deals[sig] || { id, r: { src: 'Vendor exchange', out, ins, rid: 0, sheet: '', who: [] } }).r.who.push(who);
+      }
+      for (const d of Object.values(deals)) R.rec[d.id].push(d.r);
+      for (const id of part) R.rec[id].sort((a, b) => a.ins.length - b.ins.length);
     });
   }
 
@@ -258,8 +287,12 @@
     return new Set(out.map((v) => v.id)).size === out.length ? out : null;
   }
   async function loadBooks() {
-    const ids = [...bookWant].filter((id) => !(id in BOOK)); bookWant.clear();
-    if (!ids.length) return;
+    const all = [...bookWant].filter((id) => !(id in BOOK)); bookWant.clear();
+    // currencies and bound items have no listings: only what you own of them counts
+    for (const id of all) if (isCur(id) || String(id).startsWith('w:') || !price(id)) BOOK[id] = [];
+    const ids = all.filter((id) => !(id in BOOK));
+    if (!all.length) return;
+    if (!ids.length) { render(); return; }
     for (const id of ids) BOOK[id] = null;   // asked
     for (let i = 0; i < ids.length; i += 150) {
       for (const l of await getJSON(`${API}/commerce/listings?ids=${ids.slice(i, i + 150).join(',')}`).catch(() => []))
@@ -424,7 +457,7 @@
     const alts = n.id === focus().id ? 0 : (R.rec[n.id] || []).filter((x) => (x.src === 'Mystic Forge') === forge).length;   // the item on screen's are named above the table
     const disc = r.src.match(/^(.*?)\s*(\d+)$/), parts = disc ? disc[1].split(' / ') : [];
     const where = forge ? ic('forge') : vendor ? ic('vendor') : `${ic('craft')} ${parts.length > 1 ? `${esc(parts[0])} +${parts.length - 1}` : esc(disc ? disc[1] : r.src)}${disc ? ' · ' + disc[2] : ''}`;
-    return `${n.ready ? '<span class="cready" title="Ready to make: every input on hand">' + ic('craft') + '✓</span> ' : ''}<span title="${esc(forge ? 'Mystic Forge' : vendor ? 'Vendor exchange' : 'Craft: ' + r.src)}">${where}</span>`
+    return `${n.ready ? `<span class="cready" title="Every input on hand: ready to ${forge ? 'forge' : vendor ? 'trade for' : 'craft'}">✓</span> ` : ''}<span title="${esc(forge ? 'Mystic Forge' : vendor ? 'Vendor exchange' + (r.who && r.who.length ? ': ' + r.who.slice(0, 6).join(', ') + (r.who.length > 6 ? ` +${r.who.length - 6}` : '') : '') : 'Craft: ' + r.src)}">${where}</span>`
       + sheetHTML(r) + `${n.mixed ? ' <span class="cmixt" title="Made with the cheapest mix of its recipes (⇄ in the cart): one row per recipe used">⇄</span>' : ''}${r.out > 1 ? ` <span title="Makes ${r.out} each time">×${r.out}</span>` : ''}${alts > 1 ? ` <button class="link calt" data-calt="${n.id}" title="${alts} ways to make this: show another recipe">${ic('alt')}</button>` : ''}`;
   }
   function stepCell(n) {

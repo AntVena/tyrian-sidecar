@@ -643,24 +643,11 @@ svg.fchart { display: block; width: 100%; max-width: 760px; height: auto; margin
 .tdg.watch > h3 { color: #e8c547; }
 .tdg.rest > h3 { color: var(--muted); }
 .ohead .grow { flex: 1; }
-/* Crafting: one card per part of the item on screen; › opens a part on its own */
+/* Crafting: › opens a part on its own, with a breadcrumb back */
 .ccrumbs { font-size: 12px; color: var(--muted); margin: 0 0 2px; }
 .ccrumbs button.link { padding: 0 2px; }
-.cparts { display: flex; flex-direction: column; gap: 8px; }
-.csec { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; padding: 6px 8px; }
-.csec.done { border-left-color: var(--good); opacity: .75; padding: 4px 8px; }
-.csh { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 4px; }
-.csec.done .csh { margin: 0; }
-.csh .cname { display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; }
-.csh .cok { color: var(--good); font-size: 12px; }
-.csec .ctree, .csec .ctable-wrap { margin: 0; }
-.csec .ctree { border: 0; padding: 0; background: none; }
-.cswap { font-size: 11.5px; padding: 1px 8px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--accent); color: var(--accent); }
-.cswap:hover { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); }
 button.cdrill { text-decoration: none; font-size: 15px; font-weight: 700; padding: 0 5px; line-height: 1; flex: none; }
-.csh button.cdrill { margin-left: auto; font-size: 18px; }
 .more .cname { font-style: italic; }
-.csh .crow { display: inline-flex; align-items: center; gap: 6px; }
 button.ctp { text-decoration: none; padding: 0 2px 0 6px; }
 /* Crafting: a material's vendors and what spare currency buys */
 button.csrcb { text-decoration: none; padding: 0 2px; opacity: .6; }

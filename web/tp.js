@@ -547,10 +547,12 @@
     ideaSeason = {}; for (const o of all) ideaSeason[o.id] = o;
     ideaSteady = {}; for (const o of allSteady) ideaSteady[o.id] = o;      // every seasonal item, whatever the filters
     for (const o of favList) if (tab === 'fav' || !ideaSteady[o.id]) ideaSteady[o.id] = o;   // a favourite always has a flip card
+    // Favourites are what you're trading now, not ideas: no plan, biggest position first.
+    const favTab = tab === 'fav', sortBy = favTab ? 'fav' : $('#tp-sort').value;
     const list = seasonal.concat(steady).filter((o) => hit(o.name, q))
-      .sort(SORTS[$('#tp-sort').value] || SORTS.roi);
-    const sortBy = $('#tp-sort').value;
+      .sort(favTab ? (a, b) => position(b) - position(a) || a.name.localeCompare(b.name) : SORTS[sortBy] || SORTS.roi);
     $('#tp').classList.toggle('plan-mode', sortBy === 'plan');
+    $('#tp').classList.toggle('fav-tab', favTab);
     list.forEach((o) => { delete o.plan; });
     let planHead = '';
     if (sortBy === 'plan' && list.length) {
@@ -580,18 +582,19 @@
     const pin = tpPin && ideaSeason[tpPin];
     if (pin && (tab === 'season' && (sub === 'all' || subOf(pin) === sub)) && !list.includes(pin)) list.unshift(pin);
     const asOf = new Date(D.ts);
-    const focus = list.find((o) => o.id === S.tpFocus) || null;
+    const focus = favTab ? null : list.find((o) => o.id === S.tpFocus) || null;
     shownIds = new Set(list.map((o) => o.id));
     $('#tp-list').innerHTML = festHead(sub) + (tab === 'fav' && !favIds.length && !q ? '<p class="empty" title="Search an item name, or tap ☆ on any idea card">No favourites yet: search an item or tap ☆</p>' : '') + planHead + `<p class="small muted listhead" title="Showing ${list.length} of ${total} items · prices as of ${fmtWhen(D.ts)}">${list.length}/${total} · ${fmtWhen(D.ts)}${Date.now() - D.ts > 12 * 36e5 ? ' <span class="chip bad" title="Prices are old: press ↻">' + ic('warn') + ' old</span>' : ''}</p>` + (focus && focus.kind !== 'steady' ? `<p class="tp-legend" title="Same calendar weeks stacked, each year scaled to its own price on today's date">${ic('chart')}<i style="color:#f4f2ec"></i>now<i style="color:var(--accent)"></i>−1y<i style="color:#7f8aa3;border-top-style:dashed"></i>−2y · <span class="when-buy">▮ ${ic('buy')}</span> <span class="when-sell">▮ ${ic('sell')}</span></p>` : '') +
       (focus ? `<div class="focus"><div class="focus-h" title="Details: click any card to show it here">Details <button class="link" id="tp-unfocus" title="Close">✕</button></div>${rowHTML(focus, H)}</div>` : '')
       + '<div id="tp-totals" class="seasontot small"></div>'
-      + (list.length ? `<div class="cards">${list.map((o) => (o.kind === 'steady' ? flipCardHTML(o, focus) : bigCardHTML(o, focus))).join('')}</div>`
+      + (list.length ? `<div class="cards">${list.map((o) => (favTab && isFav(o.id) ? favCardHTML(o) : o.kind === 'steady' ? flipCardHTML(o, focus) : bigCardHTML(o, focus))).join('')}</div>`
         : (tab === 'fav' && !favIds.length) || q ? '' : '<p class="empty" title="Nothing matches">∅</p>')
       + (q ? searchMore(q, shownIds) : '');
     document.querySelectorAll('#tp-list [data-fill]').forEach((el) => { if (!showFill(el)) fillObserver.observe(el); });
     shownSeason = list.filter((o) => o.kind !== 'steady');
     paintTotals();
     paintOrders();
+    if (favTab) ensureFavData();
   }
   // While searching: every other item on the Trading Post that matches, to favourite or jump to.
   let moreN = 40, moreQ = '';
@@ -827,6 +830,91 @@
     } else bal = `<div class="small muted">${o.profit <= 0 ? '<span title="No profit after fees at today\'s prices: wait for the gap to open">✗ wait</span>' : fd === null && FILL[o.id] && FILL[o.id].none ? '<span title="Not enough recent trades to size this: try a small order">' + ic('buy') + ' ?</span>' : '<span title="Sizing from recent buy and sell rates">sizing…</span>'}</div>`;
     return `${money}<div class="sides">${buy}<div class="arrow">→</div>${sell}</div>${bal}`;
   }
+  // ---- Favourites: items you trade and watch -----------------------------------------------
+  // A favourite card leads with your position (how many you have, list and bid on, and whether each is
+  // on top), then 90 days of its price with your own trades drawn on it, then one line of flip numbers.
+  const position = (o) => {
+    if (!MY) return 0;
+    const m = MY.by[o.id] || {};
+    return ((MY.held[o.id] || 0) + (m.sellQty || 0)) * (o.sell || 0) + (m.buyQty || 0) * (m.myBid || 0);
+  };
+  function favCardHTML(o) { return `<div class="tcard big fcard" data-favcard="${o.id}">${favInner(o)}</div>`; }
+  function favInner(o) {
+    const m = (MY && MY.by[o.id]) || {}, have = MY ? MY.held[o.id] || 0 : null, listed = m.sellQty || 0, bids = m.buyQty || 0;
+    const roiTip = `Profit per item after the 15% TP fees, bidding 1c over the top and listing 1c under the cheapest${o.weak.length ? '. Fails the steady-flip tests: ' + o.weak.map((w) => w[2]).join('; ') : ''}`;
+    const pos = !MY ? `<span class="muted" title="${S.apiKey ? 'Checking your Trading Post' : 'Add an API key with tradingpost (and inventories) in Mastery to see what you have'}">${ic('you')} …</span>`
+      : `<span class="fhave" title="You have ${nn(have + listed)}: ${nn(have)} held${MY.heldExact ? '' : ' (estimated from your last 90 days of trades)'} + ${nn(listed)} listed">${ic('held')} <b>${nn(have + listed)}</b>${MY.heldExact ? '' : '≈'}</span>`
+        + (listed ? `<span class="fp ${m.askOk ? 'ok' : 'bad'}" title="${nn(listed)} listed, cheapest at ${esc(coinsTxt(m.myAsk))}: ${m.askOk ? 'yours is the cheapest' : `undercut, the cheapest is ${esc(coinsTxt(m.lowAsk))}`}">${ic('sell')} ${nn(listed)} @ ${coins(m.myAsk)} ${m.askOk ? '✓' : '✗'}</span>` : '')
+        + (bids ? `<span class="fp ${m.bidOk ? 'ok' : 'bad'}" title="Bidding for ${nn(bids)} at ${esc(coinsTxt(m.myBid))}: ${m.bidOk ? 'yours is the top bid' : `outbid, the top bid is ${esc(coinsTxt(m.topBid))}`}">${ic('buy')} ${nn(bids)} @ ${coins(m.myBid)} ${m.bidOk ? '✓' : '✗'}</span>` : '')
+        + (!have && !listed && !bids ? '<span class="muted" title="Nothing held, listed or bid on">∅</span>' : '');
+    const vol = Math.round(Math.min(o.sold7, o.bsold7 || o.sold7) / 7);
+    return `<div class="ch"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search">★ ${esc(o.name)}</span>
+        <span class="roi ${roiCls(o)}" title="${esc(roiTip)}">${o.roi >= 0 ? '+' : '−'}${(Math.abs(o.roi) * 100).toFixed(o.roi < 0.1 ? 1 : 0)}%</span>${favBtn(o)}</div>
+      <div class="fpos">${pos}<span class="ob" data-ob="${o.id}"></span></div>
+      ${favChart(o)}
+      <div class="fline small"><span title="Flip now: bid ${esc(coinsTxt(o.buy))}, list at ${esc(coinsTxt(o.sell))}, ${esc(coinsTxt(o.profit))} each after fees · ~${vol.toLocaleString()} a day trade on the slower side"><span class="when-buy">${ic('buy')}</span> ${coins(o.buy)} → <span class="when-sell">${ic('sell')}</span> ${coins(o.sell)} · <b class="${o.profit < 0 ? 'neg' : 'pg'}">${signed(o.profit)}</b> · ${vol.toLocaleString()}/d</span>
+        <span class="flinks"><button class="link" data-copyname="${esc(o.name)}" title="Copy name for the TP search">⧉</button><a href="#" data-open="https://www.gw2bltc.com/en/item/${o.id}" title="gw2bltc chart">${ic('chart')}</a><a href="#" data-open="${esc(wikiURL(o.name))}" title="Wiki">${ic('wiki')}</a></span></div>`;
+  }
+  // 90 days of buy (green) and sell (gold) prices, daily where fetched, else weekly. Your fills are dots
+  // (green = bought, gold = sold, bigger = more); your open orders are rings from when you placed them, with
+  // a dashed line along their price to today.
+  function favChart(o) {
+    const now = Date.now(), t0 = now - 90 * DAY, id = o.id;
+    let rows = ((FAVH && FAVH[id] && FAVH[id].rows) || []).filter((r) => r[0] >= t0);
+    if (rows.length < 3) {
+      rows = [];
+      for (let j = (D.bb[id] || []).length - 1; j >= 0; j--) { const t = Date.parse(D.dates[j]); if (t >= t0 && D.bb[id][j] && D.ss[id][j]) rows.push([t, D.bb[id][j], D.ss[id][j]]); }
+    }
+    const live = D.items[id]; if (live) rows.push([now, live[1], live[2]]);
+    const tx = ((histCache && histCache.tx && histCache.tx[id]) || []).filter((x) => x.t >= t0);
+    const open = (MY && MY.by[id] && MY.by[id].open) || [];
+    const vals = rows.flatMap((r) => [r[1], r[2]]).concat(tx.map((x) => x.p), open.map((x) => x.p)).filter((v) => v > 0);
+    if (vals.length < 3) return '<p class="muted small" title="No price history yet">…</p>';
+    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo || hi * 0.1) * 0.08; lo = Math.max(0, lo - pad); hi += pad;
+    const W = 480, H = 132, L = 34, R = 5, T = 6, B = 15;
+    const x = (t) => (L + ((Math.max(t, t0) - t0) / (now - t0)) * (W - L - R)).toFixed(1), y = (v) => (T + (1 - (v - lo) / (hi - lo)) * (H - T - B)).toFixed(1);
+    const path = (k) => rows.map((r, i) => `${i ? 'L' : 'M'}${x(r[0])} ${y(r[k])}`).join('');
+    let svg = '';
+    for (const v of [hi - pad, (hi + lo) / 2, lo + pad]) svg += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="grid"/><text x="${L - 3}" y="${+y(v) + 3}" class="lbl" text-anchor="end">${shortC(v)}</text>`;
+    const d0 = new Date(t0);
+    for (let m1 = new Date(d0.getFullYear(), d0.getMonth() + 1, 1); +m1 <= now; m1 = new Date(m1.getFullYear(), m1.getMonth() + 1, 1))
+      svg += `<line x1="${x(+m1)}" x2="${x(+m1)}" y1="${T}" y2="${H - B}" class="grid"/><text x="${+x(+m1) + 2}" y="${H - 4}" class="lbl">${m1.toLocaleDateString(undefined, { month: 'short' })}</text>`;
+    if (rows.length > 1) svg += `<path d="${path(1)}" class="fb"/><path d="${path(2)}" class="y1"/>`;
+    const r = (q) => (2.5 + Math.min(5, Math.log10(q + 1) * 1.8)).toFixed(1), day = (t) => shortDate(new Date(t));
+    for (const k of open) svg += `<line x1="${x(k.t)}" x2="${x(now)}" y1="${y(k.p)}" y2="${y(k.p)}" class="ord ${k.side}"/>`
+      + `<circle cx="${x(k.t)}" cy="${y(k.p)}" r="${r(k.q)}" class="ring ${k.side}" title="${k.side === 'b' ? 'Bidding for' : 'Listed'} ${nn(k.q)} @ ${esc(coinsTxt(k.p))} since ${day(k.t)}"/>`;
+    for (const k of tx) svg += `<circle cx="${x(k.t)}" cy="${y(k.p)}" r="${r(k.q)}" class="dot ${k.side}" title="${k.side === 'b' ? 'Bought' : 'Sold'} ${nn(k.q)} @ ${esc(coinsTxt(k.p))} · ${day(k.t)}"/>`;
+    return `<svg class="fchart" viewBox="0 0 ${W} ${H}" title="Last 90 days: green line = top bid, gold line = cheapest listing. Dots = your fills (green bought, gold sold, bigger = more); rings with a dashed line = your open orders since you placed them.">${svg}</svg>`;
+  }
+  function paintFavs() {
+    document.querySelectorAll('#tp-list [data-favcard]').forEach((el) => { const o = ideaSteady[el.dataset.favcard]; if (o) el.innerHTML = favInner(o); });
+  }
+  // Daily prices for favourites (DataWars2, 90 days, kept 12 hours) and your trade history, fetched when
+  // the Favourites tab shows; each kind is tried again only after a while if it fails.
+  let FAVH = null, favBusy = false, txTried = 0;
+  async function ensureFavData() {
+    if (favBusy || !D) return; favBusy = true;
+    try {
+      if (!FAVH) FAVH = (await loadCache('tp-favh', 'gw2c.tpfavh')) || {};
+      const fav = favs(), jobs = [];
+      const stale = Object.keys(fav).filter((id) => !(FAVH[id] && Date.now() - FAVH[id].ts < 12 * 36e5));
+      if (stale.length) {
+        const start = new Date(Date.now() - 91 * DAY).toISOString().slice(0, 10), end = new Date(Date.now() + DAY).toISOString().slice(0, 10);
+        jobs.push(pool(stale, 3, async (id) => {
+          let rows = [];
+          try {
+            rows = (await dwJSON(`${DW}/v2/history/json?itemID=${id}&start=${start}&end=${end}&fields=date,buy_price_avg,sell_price_avg`) || [])
+              .map((r) => [Date.parse(r.date), Math.round(r.buy_price_avg || 0), Math.round(r.sell_price_avg || 0)]).filter((r) => r[0] && r[1] && r[2]).sort((a, b) => a[0] - b[0]);
+          } catch { /* shown weekly until the next try */ }
+          FAVH[id] = { ts: Date.now(), rows };
+        }).then(() => { for (const id of Object.keys(FAVH)) if (!fav[id]) delete FAVH[id]; saveCache('tp-favh', 'gw2c.tpfavh', FAVH); }));
+      }
+      if (MY && S.apiKey && !(histCache && Date.now() - histCache.ts < 30 * 6e4) && Date.now() - txTried > 5 * 6e4) {
+        txTried = Date.now(); jobs.push(txHistory().catch(() => {}));
+      }
+      if (jobs.length) { await Promise.all(jobs); paintOrders(); }
+    } finally { favBusy = false; }
+  }
   function steadyHTML(o) {
     return `<div class="tpi steady">
       <div class="top"><span class="nm copyable" data-copyname="${esc(o.name)}" title="Click to copy the name for the TP search"><span title="${isFav(o.id) ? 'Favourite' : 'Steady flip (not seasonal)'}">${isFav(o.id) ? '★' : ic('flip')}</span> ${esc(o.name)}</span>
@@ -877,15 +965,22 @@
       }
       return { held, heldExact: true, heldChars: perms.includes('characters') };
     }
-    if (!histCache || Date.now() - histCache.ts > 30 * 6e4) {   // history changes slowly: at most every 30 min
-      const [hb, hs] = await Promise.all([paged('/commerce/transactions/history/buys', S.apiKey), paged('/commerce/transactions/history/sells', S.apiKey)]);
-      const net = {};
-      for (const t of hb) net[t.item_id] = (net[t.item_id] || 0) + t.quantity;
-      for (const t of hs) net[t.item_id] = (net[t.item_id] || 0) - t.quantity;
-      histCache = { ts: Date.now(), net };
-    }
+    await txHistory();
     for (const [id, n] of Object.entries(histCache.net)) addN(+id, Math.max(0, n - ((by[id] && by[id].sellQty) || 0)));
     return { held, heldExact: false };
+  }
+  // Your last 90 days of trades (the API keeps no more): a net count per item, and each fill for the
+  // favourite charts. History changes slowly, so it's fetched at most every 30 minutes.
+  async function txHistory() {
+    if (histCache && Date.now() - histCache.ts < 30 * 6e4) return histCache;
+    const [hb, hs] = await Promise.all([paged('/commerce/transactions/history/buys', S.apiKey), paged('/commerce/transactions/history/sells', S.apiKey)]);
+    const net = {}, tx = {};
+    const put = (t, side) => {
+      net[t.item_id] = (net[t.item_id] || 0) + (side === 'b' ? t.quantity : -t.quantity);
+      (tx[t.item_id] = tx[t.item_id] || []).push({ side, p: t.price, q: t.quantity, t: Date.parse(t.purchased || t.created) || 0 });
+    };
+    hb.forEach((t) => put(t, 'b')); hs.forEach((t) => put(t, 's'));
+    return (histCache = { ts: Date.now(), net, tx });
   }
   // Seasonal advice for an item you own or list. The aim is a definite sale at a good profit, so
   // the price to list at is the "safe" price: one the season held for 3+ weeks in both past years.
@@ -938,7 +1033,8 @@
         for (const x of it) names[x.id] = x.name;
       }
       const by = {};
-      const add = (t, side) => { const o = (by[t.item_id] = by[t.item_id] || { id: t.item_id, buyQty: 0, sellQty: 0 });
+      const add = (t, side) => { const o = (by[t.item_id] = by[t.item_id] || { id: t.item_id, buyQty: 0, sellQty: 0, open: [] });
+        o.open.push({ side, p: t.price, q: t.quantity, t: Date.parse(t.created) || Date.now() });
         if (side === 'b') { o.buyQty += t.quantity; o.myBid = Math.max(o.myBid || 0, t.price); }
         else { o.sellQty += t.quantity; o.myAsk = Math.min(o.myAsk || Infinity, t.price); (o.asks = o.asks || {})[t.price] = (o.asks[t.price] || 0) + t.quantity; } };
       buys.forEach((t) => add(t, 'b')); sells.forEach((t) => add(t, 's'));
@@ -955,6 +1051,7 @@
       box.innerHTML = '<span class="muted" title="Could not check your orders">' + ic('warn') + ' ' + esc(e.message) + '</span>'; MY = null; return;
     } finally { myBusy = false; }
     paintOrders();
+    if (S.tpView === 'ideas' && tpTab() === 'fav') ensureFavData();
   }
   // per-idea advice: compare the live top bid with the price this idea was worked out at
   // buy price each current idea was worked out at (set by render) — "is re-bidding still worth it?"
@@ -972,34 +1069,47 @@
   const ICON = { stop: ic('stop'), rebid: '↑', leave: ic('stop'), outbid: '✗', list: ic('sell'), relist: ic('sell') };
   const nn = (x) => Math.round(x).toLocaleString();
   const when = (a) => (a.sellNow ? ic('sell') + ' now' : ic('seasonal') + ' ~' + esc(a.sureWhen.replace(/^~/, '')));
+  // Each action: k = kind, g = the To do group it goes in, t/sub/tip = its short text (idea-card badges and My
+  // items), qty/from/to = what to do in numbers, worth = the gold it's about (after fees when selling;
+  // the profit at stake when re-bidding), which decides whether it's worth a place in To do.
   function itemState(id) {
     const m = MY.by[id] || {}, a = seasonAdvice(id), sa = isSeasonal(a) ? a : null, o = ideaSeason[id];
     const name = m.name || (sa && sa.o.name) || (o && o.name) || (D && D.items[id] && D.items[id][0]) || '#' + id;
     const acts = [], stat = [];
     if (m.buyQty) {
-      const stop = overStop(id), adv = advice(m);
-      if (stop) acts.push({ k: 'stop', t: `Cancel ${nn(stop.total - stop.qty)}`, sub: '&gt; ' + ic('stop'), tip: `Cancel bids: ${nn(stop.total - stop.qty)} over the stop point`, coin: (stop.total - stop.qty) * m.myBid });
-      else if (m.bidOk) stat.push(['ok', ic('buy') + ' top', 'Your bid is on top']);
-      else if (adv === 'rebid') acts.push({ k: 'rebid', t: `Re-bid ${coins(m.topBid + 1)}`, sub: `${nn(m.buyQty)} left`, tip: `Re-bid at ${coinsTxt(m.topBid + 1)}: ${nn(m.buyQty)} left to buy`, coin: m.buyQty * m.topBid });
-      else if (adv === 'leave') acts.push({ k: 'leave', t: 'Cancel?', sub: `top ${coins(m.topBid)} &gt; max`, tip: `Leave or cancel the bid: the highest bid ${coinsTxt(m.topBid)} is over the max buy price`, coin: m.buyQty * m.myBid });
-      else acts.push({ k: 'outbid', t: 'Outbid', sub: `top ${coins(m.topBid)} · you ${coins(m.myBid)}`, tip: `Outbid: highest bid ${coinsTxt(m.topBid)}, yours ${coinsTxt(m.myBid)}`, coin: m.buyQty * m.myBid });
+      const stop = overStop(id), adv = advice(m), idea = ideaSeason[id] || ideaSteady[id];
+      if (stop) {
+        const q = Math.min(m.buyQty, stop.total - stop.qty);
+        acts.push({ k: 'stop', g: 'cancel', qty: q, from: m.myBid, stop, t: `Cancel ${nn(q)}`, sub: '&gt; ' + ic('stop'), tip: `Cancel bids: ${nn(q)} over the stop point`, worth: q * m.myBid });
+      } else if (m.bidOk) stat.push(['ok', ic('buy') + ' top', 'Your bid is on top']);
+      else if (adv === 'rebid') {
+        const to = m.topBid + 1, sellAt = idea ? (idea.kind === 'steady' ? idea.sell : idea.exp) : 0;
+        acts.push({ k: 'rebid', g: 'bid', qty: m.buyQty, from: m.myBid, to, max: ideaLimit[id], t: `Re-bid ${coins(to)}`, sub: `${nn(m.buyQty)} left`, tip: `Re-bid at ${coinsTxt(to)}: ${nn(m.buyQty)} left to buy`,
+          worth: Math.max(0, Math.round(m.buyQty * (TAX * sellAt - to))) });
+      } else if (adv === 'leave') acts.push({ k: 'leave', g: 'cancel', qty: m.buyQty, from: m.myBid, max: ideaLimit[id], t: 'Cancel?', sub: `top ${coins(m.topBid)} &gt; max`, tip: `Leave or cancel the bid: the highest bid ${coinsTxt(m.topBid)} is over the max buy price`, worth: m.buyQty * m.myBid });
+      else acts.push({ k: 'outbid', g: 'bid', qty: m.buyQty, from: m.myBid, to: m.topBid + 1, t: 'Outbid', sub: `top ${coins(m.topBid)} · you ${coins(m.myBid)}`, tip: `Outbid: highest bid ${coinsTxt(m.topBid)}, yours ${coinsTxt(m.myBid)}`, worth: m.buyQty * m.myBid });
     }
     if (m.sellQty && !(sa && !sa.sellNow)) {                  // ordinary listings: just stay cheapest
       if (m.askOk) stat.push(['ok', ic('sell') + ' cheapest', 'Your listing is the cheapest']);
       else {
-        const drop = 1 - m.lowAsk / m.myAsk;               // a big gap often means one cheap seller: worth a look first
-        acts.push({ k: 'relist', t: `Relist ${coins(Math.max(1, m.lowAsk - 1))}`, sub: `${nn(m.sellQty)} @ ${coins(m.myAsk)}${drop > 0.15 ? ` <b class="warn">${ic('warn')} −${Math.round(drop * 100)}%</b>` : ''}`,
-          tip: `Relist at ${coinsTxt(Math.max(1, m.lowAsk - 1))}: ${nn(m.sellQty)} listed at ${coinsTxt(m.myAsk)}${drop > 0.15 ? `. The cheapest is ${Math.round(drop * 100)}% below yours: check the listings first` : ''}`, coin: m.sellQty * m.lowAsk });
+        const to = Math.max(1, m.lowAsk - 1), drop = 1 - m.lowAsk / m.myAsk;   // a big gap often means one cheap seller: worth a look first
+        acts.push({ k: 'relist', g: 'relist', qty: m.sellQty, from: m.myAsk, to, drop, t: `Relist ${coins(to)}`, sub: `${nn(m.sellQty)} @ ${coins(m.myAsk)}${drop > 0.15 ? ` <b class="warn">${ic('warn')} −${Math.round(drop * 100)}%</b>` : ''}`,
+          tip: `Relist at ${coinsTxt(to)}: ${nn(m.sellQty)} listed at ${coinsTxt(m.myAsk)}${drop > 0.15 ? `. The cheapest is ${Math.round(drop * 100)}% below yours: check the listings first` : ''}`, worth: Math.round(TAX * m.sellQty * to) });
       }
     }
     if (sa) {                                                 // seasonal: list at the safe price, or wait
       const bad = sa.lowQty + sa.highQty;
-      if (sa.need) acts.push({ k: 'list', t: `List ${nn(sa.need)} @ ${coins(sa.listAt)}`, sub: bad ? `✗ ${nn(bad)} ${sa.lowQty ? '↓' : '↑'}` : when(sa),
-        tip: `List ${nn(sa.need)} at ${coinsTxt(sa.listAt)}${bad ? `, including ${nn(bad)} to cancel (${sa.lowQty ? 'too low' : 'above the peak'})` : ''}`, coin: sa.need * sa.listAt });
+      if (sa.need) acts.push({ k: 'list', g: 'list', qty: sa.need, to: sa.listAt, bad, t: `List ${nn(sa.need)} @ ${coins(sa.listAt)}`, sub: bad ? `✗ ${nn(bad)} ${sa.lowQty ? '↓' : '↑'}` : when(sa),
+        tip: `List ${nn(sa.need)} at ${coinsTxt(sa.listAt)}${bad ? `, including ${nn(bad)} to cancel (${sa.lowQty ? 'too low' : 'above the peak'})` : ''}`, worth: Math.round(TAX * sa.need * sa.listAt) });
       else if (sa.okQty && !sa.sellNow) stat.push(['hold', when(sa), 'Waiting for the season']);
     }
-    return { id, name, m, sa, o, acts, stat, coin: acts.reduce((t, x) => t + x.coin, 0) };
+    const worth = acts.reduce((t, x) => t + x.worth, 0);
+    return { id, name, m, sa, o, acts, stat, worth, coin: worth };
   }
+  // To do only lists what's worth handling: favourites, and items whose actions are worth at least this much
+  // in total (30s by default). The rest fold into one line at the bottom.
+  const minWorth = () => (S.tpMinWorth == null ? 3000 : +S.tpMinWorth);
+  const worthy = (it) => isFav(it.id) || it.worth >= minWorth();
   let ITEMS = [];
   function buildItems() {
     if (!MY) { ITEMS = []; return; }
@@ -1052,6 +1162,7 @@
     return `<div class="idet"><dl class="kv">${rows.join('')}</dl><div class="obtn">${links.filter(Boolean).join(' ')}</div></div>`;
   }
   function paintOrders() {
+    paintFavs();
     document.querySelectorAll('#tp-list [data-scard]').forEach((el) => {
       const id = el.dataset.scard, o = (el.dataset.skind !== 'flip' && ideaSeason[id]) || ideaSteady[id]; if (o) el.innerHTML = cardInner(id, freshFill(o), el.dataset.skind);
     });
@@ -1060,11 +1171,11 @@
     // idea cards only say "this one's yours" and link to its row: the details live there
     document.querySelectorAll('#tp-list .ob, #tp-list .mgo').forEach((el) => {
       const it = byId.get(+(el.dataset.ob || el.dataset.mgo));
-      el.innerHTML = !it ? '' : it.acts.length
+      el.innerHTML = !it || (!it.acts.length && el.closest('.fcard')) ? '' : it.acts.length
         ? `<button class="pill bad golink" data-tpgo="${it.id}" title="Open in To do: ${esc(it.acts.map((x) => x.tip || x.t.replace(/<[^>]+>/g, '')).join(' · '))}">${ICON[it.acts[0].k]} ${it.acts[0].t}${it.acts.length > 1 ? ' +' + (it.acts.length - 1) : ''} ›</button>`
         : `<button class="pill ok golink" data-tpgo="${it.id}" title="Yours: open in My items">✓ ${ic('you')} ›</button>`;
     });
-    const todo = ITEMS.filter((it) => it.acts.length);
+    const todo = ITEMS.filter((it) => it.acts.length && worthy(it));
     $('#tp-n-todo').textContent = MY ? todo.length : '';
     $('#tp-n-mine').textContent = MY ? ITEMS.length : '';
     paintMine();
@@ -1081,9 +1192,107 @@
       ${plain.length ? `<span class="pill ${plain.every((it) => it.m.askOk) ? 'ok' : 'bad'}" title="Listings that are the cheapest">${ic('sell')} ${plain.filter((it) => it.m.askOk).length}/${plain.length}</span>` : ''}
       ${waiting ? `<span class="pill hold" title="Waiting for the season">waiting ${waiting}</span>` : ''}
       ${MY.heldExact ? '' : '<span class="muted" title="Owned counts are estimated from your last 90 days of trades: add inventories (and characters) to your key for exact counts">' + ic('held') + '≈</span>'}</div>`;
-    const rows = view === 'todo' ? ITEMS.filter((it) => it.acts.length) : ITEMS;
-    box.innerHTML = head + (rows.length ? `<div class="irows">${rows.map(itemRowHTML).join('')}</div>`
-      : `<p class="oclear" title="${view === 'todo' ? 'Nothing needs doing' : 'No open orders, and nothing seasonal in storage'}">${view === 'todo' ? '✓' : '∅'}</p>`);
+    if (view === 'todo') { box.innerHTML = head + todoHTML(); return; }
+    box.innerHTML = head + (ITEMS.length ? `<div class="irows">${ITEMS.map(itemRowHTML).join('')}</div>`
+      : '<p class="oclear" title="No open orders, and nothing seasonal in storage">∅</p>');
+  }
+  // ---- To do: one card per action, grouped by what you do in game -----------------------------
+  // Cancel first (it frees gold), then relist, list, re-bid. Each card says the move in numbers
+  // (how many, from what price to what) and draws where your order sits against the market.
+  const GROUPS = [['cancel', 'Cancel', ic('stop'), 'Cancel these orders'], ['relist', 'Relist', ic('sell'), 'Undercut: cancel and list again 1c under the cheapest'],
+    ['list', 'List', ic('sell'), 'Seasonal: list at the safe price'], ['bid', 'Re-bid', ic('buy'), 'Outbid: cancel and bid 1c over the top']];
+  const WORTHS = [[0, 'all'], [1000, '10s'], [3000, '30s'], [10000, '1g'], [50000, '5g']];
+  function todoHTML() {
+    const todo = ITEMS.filter((it) => it.acts.length), big = todo.filter(worthy), small = todo.filter((it) => !worthy(it));
+    const pick = `<select id="tp-minworth" class="small" title="Hide to-dos worth less than this in total (favourites always show). Worth = what a listing brings in after fees, the gold a bid ties up, or the profit at stake when re-bidding.">${WORTHS.map(([v, l]) => `<option value="${v}" ${v === minWorth() ? 'selected' : ''}>≥ ${l}</option>`).join('')}</select>`;
+    let html = '';
+    for (const [g, label, icon, tip] of GROUPS) {
+      const rows = [];
+      for (const it of big) for (const a of it.acts) if (a.g === g) rows.push([it, a]);
+      if (!rows.length) continue;
+      rows.sort((x, y) => isFav(y[0].id) - isFav(x[0].id) || y[1].worth - x[1].worth);
+      const tot = rows.reduce((t, [, a]) => t + a.worth, 0);
+      html += `<section class="tdg ${g}"><h3 title="${esc(tip)} · worth ${esc(coinsTxt(tot))} in total">${icon} ${label} <span class="n">${rows.length}</span><span class="tdsum">${bigCoins(sv(tot))}</span></h3>`
+        + rows.map(([it, a]) => todoCard(it, a)).join('') + '</section>';
+    }
+    if (!html) html = `<p class="oclear" title="Nothing worth doing${small.length ? ': only small items' : ''}">✓</p>`;
+    if (small.length) {
+      const tot = small.reduce((t, it) => t + it.worth, 0);
+      html += `<details class="tdsmall" data-okey="small" ${openCards.has('small') ? 'open' : ''}><summary title="Items worth less than ${esc(coinsTxt(minWorth()))} each in total: not worth the relisting">+${small.length} small · ${coins(sv(tot))}</summary>`
+        + `<div class="irows">${small.map(itemRowHTML).join('')}</div></details>`;
+    }
+    return `<div class="tdhead small">${pick}</div>` + html;
+  }
+  function todoCard(it, a) {
+    const fest = (it.sa && it.sa.o.fest) || (it.o && it.o.fest), key = `t:${it.id}:${a.k}`;
+    const q = `<b class="q">${nn(a.qty)}</b>`, to = (c) => `<b class="to">${coins(c)}</b>`, was = (c) => `<span class="was">${coins(c)}</span>`;
+    let move = '', note = '';
+    if (a.k === 'relist') { move = `${q} ${was(a.from)} → ${to(a.to)}`; if (a.drop > 0.15) note = chip('bad', `${ic('warn')} −${Math.round(a.drop * 100)}%`, 'The cheapest listing is far below yours: one cheap seller? Check the listings before matching it'); }
+    else if (a.k === 'list') { move = `${q} @ ${to(a.to)}`; note = (a.bad ? chip('bad', `✗ ${nn(a.bad)}`, `Cancel ${nn(a.bad)} listed ${it.sa.lowQty ? 'too low' : 'above the peak'} and list them again at this price`) : '') + chip(it.sa.sellNow ? 'ok' : 'hold', when(it.sa), it.sa.sellNow ? 'The cheapest listing already pays the safe price: sell now' : 'When it sells at the safe price'); }
+    else if (a.k === 'rebid' || a.k === 'outbid') { move = `${q} ${was(a.from)} → ${to(a.to)}`; if (a.k === 'outbid') note = chip('warn', '?', 'Not one of the current ideas: re-bid only if you still want it'); }
+    else if (a.k === 'stop') { move = `${q} ${ic('buy')} @ ${coins(a.from)}`; note = chip('bad', `&gt; ${ic('stop')} ${nn(a.stop.qty)}`, `You'd have ${nn(a.stop.total)}; the sell window only takes ${nn(a.stop.qty)}`); }
+    else if (a.k === 'leave') { move = `${q} ${ic('buy')} @ ${coins(a.from)}`; note = chip('bad', `top &gt; max`, `The top bid ${coinsTxt(it.m.topBid)} is over the max buy price ${coinsTxt(a.max || 0)}: the idea no longer pays`); }
+    return `<details class="tdc ${a.g}" data-okey="${key}" data-irow="${it.id}" ${openCards.has(key) ? 'open' : ''}>
+      <summary><div class="tdh"><span class="nm">${isFav(it.id) ? '<span class="fv" title="Favourite">★</span> ' : ''}${fest ? `<span class="ftag" title="${esc(fest.n)}">${fest.e}</span> ` : ''}${esc(it.name)}</span>
+        <span class="tdw" title="Worth: ${esc(a.tip)}">${coins(sv(a.worth) || a.worth)}</span></div>
+        <div class="tdo" title="${esc(a.tip)}">${move} ${note}</div>
+        ${a.k === 'stop' ? qtyBar(it, a) : ladder(it, a)}</summary>
+      ${detailHTML(it)}</details>`;
+  }
+  // a price in the fewest characters, for chart labels: 1g23 · 45s · 12c
+  const shortC = (c) => { c = Math.round(c); const g = Math.floor(c / 1e4), s = Math.floor((c % 1e4) / 100);
+    return g ? (g >= 100 || !s ? `${g}g` : `${g}g${String(s).padStart(2, '0')}`) : s ? `${s}s${c % 100 && s < 10 ? String(c % 100).padStart(2, '0') : ''}` : `${c}c`; };
+  // Price ladder: one line from cheap (left) to dear (right). Your orders are dots (bigger = more), the market's
+  // top bid and cheapest listing are ticks, the price to move to is the white line, and for a seasonal item
+  // the gold band is the window it sells in.
+  function ladder(it, a) {
+    const m = it.m, marks = [];
+    const you = (p, q, bad) => marks.push({ v: p, c: 'you', q, bad });
+    if (a.g === 'relist' || a.g === 'list') {
+      if (a.g === 'list') for (const g of it.sa.groups) you(g.p, g.q, g.tag !== 'ok');
+      else for (const [p, q] of Object.entries(m.asks || {})) you(+p, q, +p > a.to);
+      if (m.lowAsk) marks.push({ v: m.lowAsk, c: 'ask', l: shortC(m.lowAsk), tip: 'Cheapest listing' });
+      if (m.topBid || (D && D.items[it.id])) { const tb = m.topBid || D.items[it.id][1]; marks.push({ v: tb, c: 'bid', l: shortC(tb), tip: 'Top bid' }); }
+    } else {
+      you(a.from, a.qty, true);
+      if (m.topBid) marks.push({ v: m.topBid, c: 'bid', l: shortC(m.topBid), tip: 'Top bid' });
+      if (m.lowAsk || (D && D.items[it.id])) { const la = m.lowAsk || D.items[it.id][2]; marks.push({ v: la, c: 'ask', l: shortC(la), tip: 'Cheapest listing' }); }
+      if (a.max) marks.push({ v: a.max, c: 'max', l: 'max', tip: `Max buy price ${coinsTxt(a.max)}` });
+    }
+    if (a.to) marks.push({ v: a.to, c: 'to', l: shortC(a.to), tip: 'Move to' });
+    const band = a.g === 'list' ? [it.sa.lo, it.sa.hi] : null;
+    const vals = marks.map((x) => x.v).concat(band || []).filter((v) => v > 0);
+    if (vals.length < 2) return '';
+    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = (hi - lo || hi * 0.1) * 0.08; lo -= pad; hi += pad;
+    const W = 320, H = 40, L = 6, R = 6, Y = 20, x = (v) => (L + ((v - lo) / (hi - lo)) * (W - L - R)).toFixed(1);
+    let svg = `<line x1="${L}" x2="${W - R}" y1="${Y}" y2="${Y}" class="trk"/>`;
+    if (band) svg += `<rect x="${x(band[0])}" y="${Y - 7}" width="${Math.max(2, x(band[1]) - x(band[0]))}" height="14" rx="3" class="band"><title>Sells ${coinsTxt(band[0])}–${coinsTxt(band[1])}</title></rect>`;
+    const t = marks.find((k) => k.c === 'to');
+    for (const k of marks.filter((k) => k.c === 'you')) {
+      const r = (3 + Math.min(5, Math.log10(k.q + 1) * 2)).toFixed(1);
+      if (t && k.bad) svg += `<line x1="${x(k.v)}" x2="${x(t.v)}" y1="${Y}" y2="${Y}" class="mv"/>`;
+      svg += `<circle cx="${x(k.v)}" cy="${Y}" r="${r}" class="you ${k.bad ? 'bad' : 'ok'}"><title>You: ${nn(k.q)} @ ${coinsTxt(k.v)}</title></circle>`;
+    }
+    // labels: market ticks below the line, the move-to price above; a label too close to the last is dropped
+    const below = marks.filter((k) => k.c !== 'you' && k.c !== 'to').sort((p, q) => p.v - q.v); let last = -99;
+    for (const k of below) {
+      svg += `<line x1="${x(k.v)}" x2="${x(k.v)}" y1="${Y - 6}" y2="${Y + 6}" class="${k.c}"><title>${esc(k.tip)}: ${coinsTxt(k.v)}</title></line>`;
+      if (+x(k.v) - last > 30) { svg += `<text x="${x(k.v)}" y="${H - 2}" class="lbl ${k.c}" text-anchor="middle">${k.l}</text>`; last = +x(k.v); }
+    }
+    if (t) svg += `<line x1="${x(t.v)}" x2="${x(t.v)}" y1="${Y - 9}" y2="${Y + 9}" class="to"/><text x="${Math.min(W - 16, Math.max(16, +x(t.v)))}" y="9" class="lbl to" text-anchor="middle">${t.l}</text>`;
+    return `<svg class="ladder" viewBox="0 0 ${W} ${H}" title="Price ladder: dots = your orders (red = to move), white = the price to move to, green tick = top bid, gold tick = cheapest listing${band ? ', gold band = the seasonal sell window' : ''}${a.max ? ', red tick = max buy price' : ''}">${svg}</svg>`;
+  }
+  // Over the stop point: what you have, list and bid on, against what the sell window takes.
+  function qtyBar(it, a) {
+    const m = it.m, have = MY.held[it.id] || 0, listed = m.sellQty || 0, bids = m.buyQty || 0, st = a.stop;
+    const top = Math.max(st.total, st.qty) * 1.04 || 1, W = 320, H = 30, w = (n) => ((n / top) * (W - 8)).toFixed(1);
+    let x0 = 4, svg = '';
+    for (const [n, c, l] of [[have, 'held', 'held'], [listed, 'ask', 'listed'], [bids, 'bid', 'bids']]) {
+      if (!n) continue; svg += `<rect x="${x0.toFixed(1)}" y="8" width="${w(n)}" height="10" class="${c}"><title>${nn(n)} ${l}</title></rect>`; x0 += +w(n);
+    }
+    svg += `<rect x="${(4 + +w(st.qty)).toFixed(1)}" y="6" width="${w(st.total - st.qty)}" height="14" class="over"/><line x1="${(4 + +w(st.qty)).toFixed(1)}" x2="${(4 + +w(st.qty)).toFixed(1)}" y1="3" y2="23" class="max"/>`
+      + `<text x="${(4 + +w(st.qty)).toFixed(1)}" y="${H - 1}" class="lbl max" text-anchor="middle">${nn(st.qty)}</text>`;
+    return `<svg class="ladder" viewBox="0 0 ${W} ${H}" title="Held (grey) + listed (gold) + bids (green) against the stop point (red line): the red part is more than the sell window should take">${svg}</svg>`;
   }
   function setView(v) {
     S.tpView = ['todo', 'mine', 'ideas'].includes(v) ? v : 'todo';
@@ -1099,6 +1308,7 @@
   });
   setView(S.tpView || (S.apiKey ? 'todo' : 'ideas'));
   document.addEventListener('click', (e) => { if (e.target.id === 'tp-orders-refresh') loadMyOrders(); });
+  document.addEventListener('change', (e) => { if (e.target.id === 'tp-minworth') { S.tpMinWorth = +e.target.value; store.save(); paintOrders(); } });
   document.addEventListener('toggle', (e) => {
     const d = e.target; if (!d.dataset || !d.dataset.okey) return;
     if (d.open) openCards.add(d.dataset.okey); else openCards.delete(d.dataset.okey);
@@ -1120,7 +1330,10 @@
     const g = e.target.closest('[data-tpgo]'); if (!g) return;
     e.preventDefault(); e.stopPropagation();
     const id = +g.dataset.tpgo, it = ITEMS.find((x) => x.id === id);
-    openCards.add('i:' + id); setView(it && it.acts.length ? 'todo' : 'mine'); store.save();
+    const todo = it && it.acts.length;
+    if (!todo || !worthy(it)) openCards.add('i:' + id);
+    if (todo && !worthy(it)) openCards.add('small');
+    setView(todo ? 'todo' : 'mine'); store.save();
     flash(document.querySelector(`#tp-orders [data-irow="${id}"]`));
   }, true);
   document.addEventListener('click', (e) => {

@@ -568,3 +568,72 @@ body.touch .chip[title], body.touch .stat[title], body.touch dt[title] { cursor:
 .cfav .link { text-decoration: none; color: inherit; }
 .cfav .rm { color: var(--muted); padding: 0 3px; }
 .sugg .v { color: var(--muted); font-size: 12px; }
+/* Trading Post To do: one card per move, grouped by what you do (cancel, relist, list, re-bid) */
+.tdhead { display: flex; justify-content: flex-end; margin: -2px 0 4px; }
+.tdhead select { font-size: 11px; padding: 1px 4px; }
+.tdg { margin: 0 0 10px; }
+.tdg > h3 { display: flex; align-items: center; gap: 5px; margin: 6px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); }
+.tdg.cancel > h3 { color: #ffb3a0; }
+.tdg.bid > h3 { color: var(--good); }
+.tdg > h3 .n { font-size: 10px; padding: 0 5px; border-radius: 8px; background: var(--panel-2); color: var(--text); letter-spacing: 0; }
+.tdg > h3 .tdsum { margin-left: auto; font-size: 11.5px; text-transform: none; letter-spacing: 0; color: var(--muted); font-weight: 400; }
+.tdc { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; margin-bottom: 5px; }
+.tdc.cancel { border-left-color: #e07a5f; }
+.tdc.bid { border-left-color: var(--good); }
+.tdc > summary { list-style: none; cursor: pointer; padding: 6px 10px 3px; }
+.tdc > summary::-webkit-details-marker { display: none; }
+.tdc > summary:hover { background: var(--panel-2); }
+.tdc[open] { background: var(--bg); }
+.tdh { display: flex; align-items: baseline; gap: 8px; }
+.tdh .nm { font-weight: 600; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.tdh .fv { color: #e8c547; }
+.tdh .tdw { font-size: 11.5px; white-space: nowrap; color: var(--muted); }
+.tdo { font-size: 15px; margin: 2px 0 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.tdo .q { font-size: 17px; }
+.tdo .was { color: var(--muted); text-decoration: line-through; font-size: 12.5px; }
+.tdo .was .g, .tdo .was .s, .tdo .was .c { color: inherit; }
+.tdo .to { font-size: 16px; }
+.tdo .chip { font-size: 10.5px; }
+.chip.hold { background: color-mix(in srgb, #6fa8dc 22%, var(--panel)); color: #b9d6f2; }
+.ladder { display: block; width: 100%; max-width: 520px; height: auto; margin: 2px 0 0; }
+.ladder .trk { stroke: var(--line); stroke-width: 2; }
+.ladder .band { fill: color-mix(in srgb, var(--accent) 22%, transparent); }
+.ladder .you.ok { fill: var(--good); }
+.ladder .you.bad { fill: #e07a5f; }
+.ladder .you { stroke: var(--bg); stroke-width: 1; }
+.ladder .mv { stroke: #e07a5f; stroke-width: 1.5; stroke-dasharray: 3 2; }
+.ladder line.ask { stroke: var(--accent); stroke-width: 2; }
+.ladder line.bid { stroke: var(--good); stroke-width: 2; }
+.ladder line.max { stroke: #e07a5f; stroke-width: 1.5; stroke-dasharray: 2 2; }
+.ladder line.to { stroke: #f4f2ec; stroke-width: 2.5; }
+.ladder .lbl { font-size: 9px; fill: var(--muted); }
+.ladder .lbl.ask { fill: var(--accent); } .ladder .lbl.bid { fill: var(--good); } .ladder .lbl.max { fill: #ffb3a0; }
+.ladder .lbl.to { fill: #f4f2ec; font-weight: 700; font-size: 10px; }
+.ladder rect.held { fill: #7f8aa3; } .ladder rect.ask { fill: var(--accent); } .ladder rect.bid { fill: var(--good); }
+.ladder rect.over { fill: none; stroke: #e07a5f; stroke-width: 1.5; stroke-dasharray: 3 2; }
+.tdsmall { margin-top: 8px; }
+.tdsmall > summary { cursor: pointer; color: var(--muted); font-size: 12px; padding: 4px 2px; }
+.tdsmall > .irows { margin-top: 4px; }
+/* Favourites: your position, then 90 days of price with your trades on it */
+.cards .tcard.fcard { grid-column: 1 / -1; border-left-color: #e8c547; padding: 8px 10px; }
+.fcard .ch .nm { font-size: 13.5px; }
+.fpos { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 4px 0 2px; font-size: 12.5px; }
+.fpos .fhave b { font-size: 18px; }
+.fpos .fp { padding: 1px 7px; border-radius: 9px; background: var(--panel-2); white-space: nowrap; }
+.fpos .fp.ok { background: color-mix(in srgb, var(--good) 18%, var(--panel)); }
+.fpos .fp.bad { background: color-mix(in srgb, #e07a5f 22%, var(--panel)); }
+svg.fchart { display: block; width: 100%; max-width: 760px; height: auto; margin: 4px 0 2px; }
+.fchart path { fill: none; stroke-width: 1.6; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.fchart .fb { stroke: var(--good); } .fchart .y1 { stroke: var(--accent); }
+.fchart .grid { stroke: var(--line); stroke-width: .5; }
+.fchart .lbl { fill: var(--muted); font-size: 10px; }
+.fchart .dot { stroke: var(--bg); stroke-width: 1; }
+.fchart .dot.b { fill: #8fe39a; } .fchart .dot.s { fill: #f3c76b; }
+.fchart .ring { fill: var(--bg); stroke-width: 1.6; }
+.fchart .ring.b { stroke: #8fe39a; } .fchart .ring.s { stroke: #f3c76b; }
+.fchart .ord { stroke-width: 1; stroke-dasharray: 4 3; }
+.fchart .ord.b { stroke: #8fe39a; } .fchart .ord.s { stroke: #f3c76b; }
+.fline { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; align-items: baseline; }
+.fline .flinks { display: flex; gap: 8px; }
+#tp.fav-tab #tp-sort, #tp.fav-tab .plan-only { display: none !important; }
+.fpos .ob { margin-left: auto; font-size: 11px; }

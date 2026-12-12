@@ -662,3 +662,14 @@ button.cdrill { text-decoration: none; font-size: 15px; font-weight: 700; paddin
 .more .cname { font-style: italic; }
 .csh .crow { display: inline-flex; align-items: center; gap: 6px; }
 button.ctp { text-decoration: none; padding: 0 2px 0 6px; }
+/* Crafting: a material's vendors and what spare currency buys */
+button.csrcb { text-decoration: none; padding: 0 2px; opacity: .6; }
+button.csrcb:hover, button.csrcb.on { opacity: 1; color: var(--accent); }
+.csrc { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 6px 26px; padding: 4px 8px; border-left: 2px solid var(--accent); font-size: 12.5px; cursor: default; }
+.csrc-li { list-style: none; display: block !important; }
+.csrc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.csrc-row.dim { opacity: .45; }
+.csrc-row .cc { display: inline-flex; align-items: center; gap: 2px; }
+.csrc-row .cc img.ci { width: 16px; height: 16px; }
+.csrc-can { margin-left: auto; color: var(--muted); }
+.csrc-can.ok { color: var(--good); }

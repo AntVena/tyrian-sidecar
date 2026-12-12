@@ -11,12 +11,17 @@
   const CV = 3;                    // recipe cache version
   const EXORDIUM = 90551;
   const MAX_DEPTH = 12;
+  // Only this many levels under the item on screen are read and shown; anything deeper is a › to open.
+  // Opening a part (›) shows it on its own, like a search for it, with a breadcrumb back.
+  const VIEW_DEPTH = 3;
   // Bound materials whose wiki forge recipes are gambles or detours, not how you'd get them.
   const NO_EXPAND = new Set([19925 /* Obsidian Shard */, 19675 /* Mystic Clover */]);
   S.craftRoot = S.craftRoot || EXORDIUM;
   S.craftQty = S.craftQty || 1;
   S.craftAlt = S.craftAlt || {};   // item id -> which recipe to use when there are several
   S.craftFavs = S.craftFavs || []; // [{id, name, alt, v}]: favourite recipes, v = which way to make it (e.g. Gift of Maguuma Mastery)
+  S.craftPath = Array.isArray(S.craftPath) ? S.craftPath : [];   // [{id, q}]: the parts opened under the recipe, in order
+  const focus = () => S.craftPath[S.craftPath.length - 1] || { id: S.craftRoot, q: S.craftQty };
   let R = null;                    // {v, items:{key:{n,i,b,cur}}, rec:{key:[{src,out,ins:[{id,n}]}]}, wiki:{name:key|0}}
   let OWN = null, PRICE = {}, busy = false;
   const box = $('#craft-body'), st = (m) => { $('#c-status').textContent = m || ''; };
@@ -117,7 +122,7 @@
     await itemInfo([root]);
     for (let d = 0; d < MAX_DEPTH; d++) {
       const open = new Set();
-      const find = (n) => { if (!n.kids.length && n.rem > 0 && typeof n.id === 'number' && !NO_EXPAND.has(n.id) && !(n.id in R.rec)) open.add(n.id); n.kids.forEach(find); };
+      const find = (n) => { if (n.unread) open.add(n.id); n.kids.forEach(find); };
       find(build(root, qty, true));
       if (!open.size) break;
       st(`Reading recipes… (level ${d + 1})`);
@@ -129,6 +134,7 @@
     for (const id of all) for (const r of R.rec[id] || []) for (const x of r.ins) all.add(x.id);
     await itemInfo([...all]);
     saveR();
+    return [...all];
   }
 
   // What the account owns, by item id ('c<id>' for wallet currencies).
@@ -171,14 +177,21 @@
       const have = Math.min(left[id] || 0, need); left[id] = (left[id] || 0) - have;
       const n = { id, need, have, rem: need - have, kids: [], r: null, crafts: 0 }, p = price(id);
       n.cost = n.rem ? (p ? p.sell * n.rem : Infinity) : 0;
-      const r = pick(id);
+      const r = pick(id), deep = path.length >= VIEW_DEPTH;
       if (r && n.rem > 0 && !NO_EXPAND.has(id) && !path.includes(id) && path.length < MAX_DEPTH) {
-        const snap = p && Object.assign({}, left), crafts = Math.ceil(n.rem / r.out);
-        const kids = r.ins.map((x) => walk(x.id, x.n * crafts, path.concat(id)));
-        const cc = kids.reduce((a, k) => a + k.cost, 0);
-        if (!full && p && p.sell * n.rem <= cc) { Object.assign(left, snap); n.cheaper = true; }
-        else Object.assign(n, { r, crafts, kids, cost: cc });
+        if (deep) n.more = true;                       // has a recipe, but below what's shown: › opens it
+        else {
+          const snap = p && Object.assign({}, left), crafts = Math.ceil(n.rem / r.out);
+          const kids = r.ins.map((x) => walk(x.id, x.n * crafts, path.concat(id)));
+          const cc = kids.reduce((a, k) => a + k.cost, 0), unknown = kids.some((k) => k.unknown);
+          // only call a step cheaper to buy when every part of its cost is known
+          if (!full && p && !unknown && p.sell * n.rem <= cc) { Object.assign(left, snap); n.cheaper = true; }
+          else Object.assign(n, { r, crafts, kids, cost: cc, unknown });
+        }
+      } else if (n.rem > 0 && typeof id === 'number' && !NO_EXPAND.has(id) && !(id in R.rec)) {
+        if (deep) n.cut = true; else n.unread = true;  // recipe not read yet (read when shown, or when opened)
       }
+      if ((n.more || n.cut || n.unread) && !p) { n.cost = 0; n.unknown = true; }
       n.ready = n.kids.length > 0 && n.kids.every((k) => k.rem === 0);
       return n;
     };
@@ -197,38 +210,41 @@
   // Progress as a bar plus "have / need", so the numbers can't be misread as "need N, have M".
   const bar = (have, need) => `<span class="cbar" title="You have ${num(have)} of ${num(need)}${have < need ? `, ${num(need - have)} to go` : ''}">`
     + `<i style="width:${Math.min(100, Math.round(100 * have / need))}%"></i></span><span class="ccnt"><b>${num(have)}</b> / ${num(need)}</span>`;
+  // › opens a part on its own: any step, and anything below what's shown that may have a recipe.
+  const canOpen = (n) => n.kids.length || n.more || (n.cut && R.items[n.id] && R.items[n.id].b);
+  const drill = (n) => (canOpen(n) ? `<button class="link cdrill" data-cdrill="${n.id}" data-cq="${n.need}" title="Show just ${esc(nm(n.id))}${n.more || n.cut ? ' (its recipe is read when you open it)' : ''}">›</button>` : '');
   function ingCell(n) {
     if (n.sum) return `<td class="ing sum" title="${n.sum === 1 ? 'Input' : `All ${n.sum} inputs`} on hand">✓ ${n.sum > 1 ? '×' + n.sum : ''}</td>`;
     const name = esc(nm(n.id));
-    return `<td class="ing" data-ccopy="${name}" title="Click to copy the name for the TP search"><div class="crow"><span class="cname">${name}</span>${bar(n.have, n.need)}</div></td>`;
+    return `<td class="ing${n.more ? ' more' : ''}" data-ccopy="${name}" title="Click to copy the name for the TP search"><div class="crow"><span class="cname">${name}</span>${drill(n)}${bar(n.have, n.need)}</div></td>`;
   }
   // How a step is made, as icons: ✓ ready · forge / vendor / hammer + discipline · ×N per craft · shuffle = other recipe
   function howHTML(n) {
     const r = n.r, forge = r.src === 'Mystic Forge', vendor = r.src === 'Vendor exchange';
     // Forge promotions (e.g. planks from logs) aren't real alternatives to a crafting recipe.
-    const alts = (R.rec[n.id] || []).filter((x) => (x.src === 'Mystic Forge') === forge).length;   // the finished item's are named in rootHead instead
+    const alts = n.id === focus().id ? 0 : (R.rec[n.id] || []).filter((x) => (x.src === 'Mystic Forge') === forge).length;   // the item on screen's are swapped on its part cards
     const disc = r.src.match(/^(.*?)\s*(\d+)$/), parts = disc ? disc[1].split(' / ') : [];
     const where = forge ? ic('forge') : vendor ? ic('vendor') : `${ic('craft')} ${parts.length > 1 ? `${esc(parts[0])} +${parts.length - 1}` : esc(disc ? disc[1] : r.src)}${disc ? ' · ' + disc[2] : ''}`;
     return `${n.ready ? '<span class="cready" title="Ready to make: every input on hand">' + ic('craft') + '✓</span> ' : ''}<span title="${esc(forge ? 'Mystic Forge' : vendor ? 'Vendor exchange' : 'Craft: ' + r.src)}">${where}</span>`
-      + `${r.out > 1 ? ` <span title="Makes ${r.out} each time">×${r.out}</span>` : ''}${alts > 1 && n.id !== S.craftRoot ? ` <button class="link calt" data-calt="${n.id}" title="${alts} ways to make this: show another recipe">${ic('alt')}</button>` : ''}`;
+      + `${r.out > 1 ? ` <span title="Makes ${r.out} each time">×${r.out}</span>` : ''}${alts > 1 ? ` <button class="link calt" data-calt="${n.id}" title="${alts} ways to make this: show another recipe">${ic('alt')}</button>` : ''}`;
   }
   function stepCell(n) {
     // Same shape as a material row: name, then have / need with a bar, then how it's made.
     return `<td class="step${n.ready ? ' ready' : ''}" rowspan="${leaves(n)}"><div class="cn-in">
-      <div class="cname"><b>${esc(nm(n.id))}</b></div>
+      <div class="cname"><b>${esc(nm(n.id))}</b>${n.id === focus().id ? '' : drill(n)}</div>
       <div class="crow">${bar(n.have, n.need)}</div>
       <div class="cn-s">${howHTML(n)}</div></div></td>`;
   }
   // Phones: the same tree as an indented outline, the finished item at the top, each step's inputs under it.
-  function treeHTML(root) {
+  function treeHTML(root, partsOnly) {
     const node = (n) => {
       if (n.sum) return `<div class="tleaf sum" title="${n.sum === 1 ? 'Input' : `All ${n.sum} inputs`} on hand">✓ ${n.sum > 1 ? '×' + n.sum : ''}</div>`;
       const name = esc(nm(n.id));
-      if (!n.kids.length) return `<div class="tleaf" data-ccopy="${name}" title="Click to copy the name for the TP search">${icon(n.id)}<span class="cname">${name}</span>${bar(n.have, n.need)}</div>`;
-      return `<details class="tnode" open><summary class="tstep${n.ready ? ' ready' : ''}"><div class="crow">${icon(n.id)}<span class="cname"><b>${name}</b></span>${bar(n.have, n.need)}</div>`
+      if (!n.kids.length) return `<div class="tleaf${n.more ? ' more' : ''}" data-ccopy="${name}" title="Click to copy the name for the TP search">${icon(n.id)}<span class="cname">${name}</span>${drill(n)}${bar(n.have, n.need)}</div>`;
+      return `<details class="tnode" open><summary class="tstep${n.ready ? ' ready' : ''}"><div class="crow">${icon(n.id)}<span class="cname"><b>${name}</b></span>${drill(n)}${bar(n.have, n.need)}</div>`
         + `<div class="cn-s">${howHTML(n)}</div></summary><div class="tkids">${n.kids.map(node).join('')}</div></details>`;
     };
-    return `<div class="ctree">${node(prune(root))}</div>`;
+    return `<div class="ctree">${partsOnly ? prune(root).kids.map(node).join('') : node(prune(root))}</div>`;
   }
   // Materials you already have enough of leave the table (they're listed under "Already on hand"),
   // and a step with every input on hand keeps one summary row, so the table only shows what's left.
@@ -237,7 +253,8 @@
     const kids = n.kids.map(prune).filter(Boolean);
     return Object.assign({}, n, { kids: kids.length ? kids : [{ id: 'sum' + n.id, sum: n.kids.length, kids: [] }] });
   }
-  function tableHTML(root) {
+  // partsOnly: leave out the item's own column (its card's header already says it)
+  function tableHTML(root, partsOnly) {
     const rows = [];
     root = prune(root);
     const gap = (w, h) => w > 0 ? `<td class="gap" colspan="${w}"${h > 1 ? ` rowspan="${h}"` : ''}></td>` : '';
@@ -246,7 +263,8 @@
       if (!n.kids.length) { rows.push(seg); return; }
       n.kids.forEach((k, i) => emit(k, h, i === 0 ? seg : ''));
     };
-    emit(root, height(root) + 1, '');
+    if (partsOnly) root.kids.forEach((k) => emit(k, height(root), ''));
+    else emit(root, height(root) + 1, '');
     return `<div class="ctable-wrap"><table class="ctable"><tbody>${rows.map((r) => `<tr>${r}</tr>`).join('')}</tbody></table></div>`;
   }
   function onHandHTML(root) {
@@ -263,17 +281,22 @@
     const get = {};
     const walk = (n) => { if (!n.kids.length && n.rem) get[n.id] = (get[n.id] || 0) + n.rem; n.kids.forEach(walk); };
     walk(root);
-    const buy = [], earn = [];
-    for (const [id, n] of Object.entries(get)) (price(id) ? buy : earn).push({ id, n });
-    if (!buy.length && !earn.length) return '';
+    const buy = [], earn = [], make = [], deeper = {};
+    const mark = (n) => { if (!n.kids.length && (n.more || n.cut)) deeper[n.id] = n; n.kids.forEach(mark); };
+    mark(root);
+    for (const [id, n] of Object.entries(get)) (price(id) ? buy : deeper[id] && deeper[id].more ? make : earn).push({ id, n });
+    if (!buy.length && !earn.length && !make.length) return '';
     buy.sort((a, b) => price(b.id).sell * b.n - price(a.id).sell * a.n);
     const now = buy.reduce((a, x) => a + price(x.id).sell * x.n, 0), ord = buy.reduce((a, x) => a + (price(x.id).buy + 1) * x.n, 0);
     const li = (x, extra) => `<li>${icon(x.id)}<span class="cs-n"><b>${num(x.n)}</b> ${esc(nm(x.id))}</span>${extra}</li>`;
-    return `<details class="cfold" data-fold="craftMissOpen"${S.craftMissOpen ? ' open' : ''}><summary title="Missing: ${buy.length} to buy on the TP (${esc(coins(now).replace(/<[^>]+>/g, ''))}), ${earn.length} to earn or collect">${buy.length ? `${ic('buy')} ${buy.length} · ${coins(now)}` : ''}${buy.length && earn.length ? ' · ' : ''}${earn.length ? `earn ${earn.length}` : ''}</summary>
+    const dr = (x) => `<button class="link cdrill" data-cdrill="${x.id}" data-cq="${x.n}" title="Show just ${esc(nm(x.id))}">›</button>`;
+    return `<details class="cfold" data-fold="craftMissOpen"${S.craftMissOpen ? ' open' : ''}><summary title="Missing: ${buy.length} to buy on the TP (${esc(coins(now).replace(/<[^>]+>/g, ''))}), ${make.length} to make (open them to see how), ${earn.length} to earn or collect">${[buy.length && `${ic('buy')} ${buy.length} · ${coins(now)}`, make.length && `${ic('craft')} ${make.length}`, earn.length && `earn ${earn.length}`].filter(Boolean).join(' · ')}</summary>
       ${buy.length ? `<h3 title="Buy on the TP: ${esc(coins(now).replace(/<[^>]+>/g, ''))} now, ~${esc(coins(ord).replace(/<[^>]+>/g, ''))} with buy orders">${ic('buy')} TP <span class="muted small">${coins(now)} · orders ~${coins(ord)}</span></h3>
         <ul>${buy.map((x) => li(x, `<span class="small">${coins(price(x.id).sell * x.n)}</span>`)).join('')}</ul>` : ''}
+      ${make.length ? `<h3 title="Made from other things: open one (›) to see its recipe">${ic('craft')} Make</h3>
+        <ul>${make.map((x) => li(x, dr(x))).join('')}</ul>` : ''}
       ${earn.length ? `<h3 title="Earn or collect: not sold on the TP">Earn or collect</h3>
-        <ul>${earn.map((x) => li(x, `<a href="#" class="small wk" data-open="${esc(wikiURL(nm(x.id)))}" title="How to get it (wiki)">${ic('wiki')}</a>`)).join('')}</ul>` : ''}
+        <ul>${earn.map((x) => li(x, `${deeper[x.id] ? dr(x) : ''}<a href="#" class="small wk" data-open="${esc(wikiURL(nm(x.id)))}" title="How to get it (wiki)">${ic('wiki')}</a>`)).join('')}</ul>` : ''}
     </details>`;
   }
 
@@ -292,9 +315,42 @@
   // Above the recipe: ☆ to favourite it, and when there are several ways to make it, each one by name.
   function rootHead(root) {
     const rs = R.rec[root.id] || [], cur = pick(root.id), labels = variantLabels(rs, inName), fav = favOf(root.id);
-    const vars = rs.length > 1 ? `<span class="cvars">${rs.map((r, i) => `<button class="${r === cur ? 'on' : ''}" data-cvar="${i}" title="${esc(r.src)}: ${esc(r.ins.map((x) => `${x.n} ${inName(x)}`).join(', '))}">${srcIcon(r)} ${esc(labels[i])}</button>`).join('')}</span>` : '';
-    return `<div class="chead"><button class="favbtn ${fav ? 'on' : ''}" data-cfav title="${fav ? 'Remove from favourite recipes' : 'Add to favourite recipes'}">${fav ? '★' : '☆'}</button>`
-      + `<b>${esc(nm(root.id))}</b>${vars}</div>`;
+    const vars = rs.length > 1 ? `<span class="cvars">${rs.map((r, i) => `<button class="${r === cur ? 'on' : ''}" data-cvar="${root.id}:${i}" title="${esc(r.src)}: ${esc(r.ins.map((x) => `${x.n} ${inName(x)}`).join(', '))}">${srcIcon(r)} ${esc(labels[i])}</button>`).join('')}</span>` : '';
+    // the way back up: the recipe you searched for, then each part you opened
+    const crumbs = S.craftPath.length ? `<div class="ccrumbs">${[{ id: S.craftRoot }, ...S.craftPath.slice(0, -1)].map((c, i) => `<button class="link" data-ccrumb="${i}" title="Back to ${esc(nm(c.id))}">${esc(nm(c.id))}</button>`).join(' › ')} ›</div>` : '';
+    return `${crumbs}<div class="chead"><button class="favbtn ${fav ? 'on' : ''}" data-cfav title="${fav ? 'Remove from favourite recipes' : 'Add to favourite recipes'}">${fav ? '★' : '☆'}</button>`
+      + `<b>${esc(nm(root.id))}</b>${root.need > 1 ? ` <span class="muted">×${num(root.need)}</span>` : ''}${vars}</div>`;
+  }
+  // The item on screen, one card per part it's made from, so each gift or component stands on its own.
+  // Loose materials share one card. Where the item has other recipes, the part they swap out carries the
+  // swap (Exordium: Gift of Maguuma Mastery ⇄ Gift of Desert Mastery), so you flip just that part. A part
+  // with its own choice of recipes carries those too.
+  function partsHTML(root) {
+    const rs = R.rec[root.id] || [], cur = pick(root.id), labels = variantLabels(rs, inName);
+    const own = cur && rs.length > 1 ? new Set(cur.ins.filter((x) => rs.some((o) => o !== cur && !o.ins.some((y) => y.id === x.id))).map((x) => x.id)) : new Set();
+    const swaps = (k) => {
+      let out = '';
+      if (own.has(k.id)) out += rs.map((r, i) => (r === cur ? '' : `<button class="cswap" data-cvar="${root.id}:${i}" title="Make ${esc(nm(root.id))} with ${esc(labels[i])} instead: only this part changes">⇄ ${esc(labels[i])}</button>`)).join('');
+      const kr = (R.rec[k.id] || []), kc = pick(k.id);
+      if (kc && kr.length > 1) {
+        const same = kr.filter((x) => (x.src === 'Mystic Forge') === (kc.src === 'Mystic Forge')), kl = variantLabels(same, inName);
+        if (same.length > 1) out += same.map((r, i) => (r === kc ? '' : `<button class="cswap" data-cvar="${k.id}:${kr.indexOf(r)}" title="Make ${esc(nm(k.id))} with ${esc(kl[i])} instead">⇄ ${esc(kl[i])}</button>`)).join('');
+      }
+      return out;
+    };
+    const steps = root.kids.filter((k) => k.kids.length || k.more || k.cut || k.rem === 0 && pick(k.id));
+    const mats = root.kids.filter((k) => !steps.includes(k));
+    const card = (k) => {
+      const done = k.rem === 0;
+      const head = `<div class="csh"><span class="cname">${icon(k.id)}<b>${esc(nm(k.id))}</b></span>${done ? `<span class="cok" title="You have ${num(k.have)}: done">✓ ${num(k.need)}</span>`
+        : `<span class="crow">${bar(k.have, k.need)}</span>${k.r ? `<span class="cn-s">${howHTML(k)}</span>` : ''}`}${swaps(k)}${done ? '' : drill(k)}</div>`;
+      const body = done ? '' : k.kids.length ? (narrow.matches ? treeHTML(k, true) : tableHTML(k, true))
+        : `<div class="ctree"><div class="tleaf more">${icon(k.id)}<span class="cname">${esc(nm(k.id))}</span>${drill(k)}${bar(k.have, k.need)}</div></div>`;
+      return `<section class="csec${done ? ' done' : ''}">${head}${body}</section>`;
+    };
+    const left = mats.filter((k) => k.rem > 0);
+    const matCard = left.length ? `<section class="csec"><div class="csh"><span class="cname"><b>Materials</b></span></div><div class="ctree">${left.map((k) => `<div class="tleaf" data-ccopy="${esc(nm(k.id))}" title="Click to copy the name for the TP search">${icon(k.id)}<span class="cname">${esc(nm(k.id))}</span>${swaps(k)}${bar(k.have, k.need)}</div>`).join('')}</div></section>` : '';
+    return `<div class="cparts">${steps.filter((k) => k.rem > 0).map(card).join('')}${matCard}${steps.filter((k) => k.rem === 0).map(card).join('')}</div>`;
   }
   // Favourite recipes, as a row of chips under the search box.
   function renderFavs() {
@@ -307,11 +363,11 @@
   function render() {
     if (!R) return;
     renderFavs();
-    const root = build(S.craftRoot, S.craftQty);
+    const f = focus(), root = build(f.id, f.q);
     box.innerHTML = rootHead(root) + (root.rem === 0
       ? `<p class="cdone" title="You have it: nothing left to craft">✓ ${esc(nm(root.id))}${root.need > 1 ? ` ×${root.need}` : ''}</p>`
       : !root.kids.length ? `<p class="muted" title="No recipe on the wiki">∅ ${esc(nm(root.id))}</p>`
-      : `<div class="cfolds">${missingHTML(root)}${onHandHTML(root)}</div>` + (narrow.matches ? treeHTML(root) : tableHTML(root)));
+      : `<div class="cfolds">${missingHTML(root)}${onHandHTML(root)}</div>` + partsHTML(root));
     for (const d of box.querySelectorAll('[data-fold]')) d.addEventListener('toggle', () => { S[d.dataset.fold] = d.open; store.save(); });
     st(OWN ? OWN.note : '');
   }
@@ -323,9 +379,9 @@
       if (full) { R = { v: CV, items: {}, rec: {}, wiki: {} }; }
       st('Counting what you own…');
       OWN = await loadOwned().catch((e) => ({ held: {}, note: 'Could not read your account: ' + e.message }));
-      await resolveTree(S.craftRoot, S.craftQty);
+      const f = focus(), keys = await resolveTree(f.id, f.q);
       PRICE = {};
-      await loadPrices(Object.keys(R.items));
+      await loadPrices(keys);   // only what's on screen
       render();
     } catch (e) { st('Could not load recipes: ' + e.message); }
     finally { busy = false; }
@@ -340,7 +396,7 @@
     await resolveNames([name.trim()]);
     const id = R.wiki[name.trim()];
     if (!id || isCur(id)) { st(`Couldn't find an item called “${name}” on the wiki.`); return; }
-    S.craftRoot = id; store.save();
+    S.craftRoot = id; S.craftPath = []; store.save();
     await refresh(false);
   }
 
@@ -348,18 +404,24 @@
     const a = e.target.closest('[data-calt]'), c = e.target.closest('[data-ccopy]');
     const v = e.target.closest('[data-cvar]'), fv = e.target.closest('[data-cfav]');
     const go = e.target.closest('[data-cfavgo]'), rm = e.target.closest('[data-cfavrm]');
-    if (v) {   // pick one of the finished item's recipes by name
-      const id = S.craftRoot, i = +v.dataset.cvar, f = favOf(id);
+    const dr = e.target.closest('[data-cdrill]'), cr = e.target.closest('[data-ccrumb]');
+    if (dr) {  // open a part on its own
+      e.preventDefault(); e.stopPropagation();
+      S.craftPath.push({ id: +dr.dataset.cdrill, q: Math.max(1, +dr.dataset.cq || 1) }); store.save(); refresh(false); window.scrollTo(0, 0);
+    } else if (cr) {   // back up the breadcrumb
+      S.craftPath = S.craftPath.slice(0, +cr.dataset.ccrumb); store.save(); refresh(false);
+    } else if (v) {   // pick one of an item's recipes by name
+      const [sid, si] = v.dataset.cvar.split(':'), id = +sid, i = +si, f = favOf(id);
       S.craftAlt[id] = i;
       if (f) f.v = variantLabels(R.rec[id], inName)[i];
       store.save(); refresh(false);
     } else if (fv) {
-      const id = S.craftRoot, f = favOf(id), rs = R.rec[id] || [];
+      const id = focus().id, f = favOf(id), rs = R.rec[id] || [];
       if (f) S.craftFavs = S.craftFavs.filter((x) => x !== f);
       else S.craftFavs.push({ id, name: nm(id), v: rs.length > 1 ? variantLabels(rs, inName)[rs.indexOf(pick(id))] : '' });
       store.save(); render();
     } else if (go) {
-      S.craftRoot = +go.dataset.cfavgo; $('#c-target').value = ''; store.save(); refresh(false);
+      S.craftRoot = +go.dataset.cfavgo; S.craftPath = []; $('#c-target').value = ''; store.save(); refresh(false);
     } else if (rm) {
       S.craftFavs = S.craftFavs.filter((x) => x.id !== +rm.dataset.cfavrm); store.save(); render();
     } else if (a) {   // next recipe of the same kind (crafting or forge)
@@ -432,6 +494,7 @@
   sugEl.addEventListener('click', async (e) => {
     const b = e.target.closest('button'); if (!b) return;
     $('#c-target').value = b.dataset.sname; hideSug(); $('#c-target').blur();
+    S.craftPath = [];
     if (b.dataset.sid) { await loadR(); S.craftRoot = +b.dataset.sid; store.save(); refresh(false); }
     else if (b.dataset.wid) {
       await loadR(); const id = +b.dataset.wid;
@@ -454,7 +517,7 @@
     if (e.key === 'Escape') { hideSug(); $('#c-target').focus(); }
   });
   $('#c-qty').value = S.craftQty;
-  $('#c-qty').addEventListener('change', (e) => { S.craftQty = Math.max(1, +e.target.value || 1); store.save(); refresh(false); });
+  $('#c-qty').addEventListener('change', (e) => { S.craftQty = Math.max(1, +e.target.value || 1); S.craftPath = []; store.save(); refresh(false); });
   $('#c-refresh').addEventListener('click', (e) => refresh(e.altKey));
 
   narrow.addEventListener('change', () => { if (opened && !busy) render(); });

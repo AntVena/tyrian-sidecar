@@ -279,10 +279,11 @@
   // › opens a part on its own: any step, and anything below what's shown that may have a recipe.
   const canOpen = (n) => n.id !== focus().id && n.kids.length > 0;
   const drill = (n) => (canOpen(n) ? `<button class="link cdrill" data-cdrill="${n.id}" data-cq="${n.need}" title="Show just ${esc(nm(n.id))}">›</button>` : '');
+  // How much of a row you have, as its background: green when you have it all, gold when some.
+  const got = (n) => (n.rem === 0 ? ' ok' : n.have > 0 ? ' part' : '');
   function ingCell(n) {
-    if (n.sum) return `<td class="ing sum" title="${n.sum === 1 ? 'Input' : `All ${n.sum} inputs`} on hand">✓ ${n.sum > 1 ? '×' + n.sum : ''}</td>`;
     const name = esc(nm(n.id));
-    return `<td class="ing" data-ccopy="${name}" title="Click to copy the name for the TP search"><div class="crow"><span class="cname">${name}</span>${drill(n)}${srcBtn(n)}${bar(n.have, n.need)}</div>${srcAfter(n)}</td>`;
+    return `<td class="ing${got(n)}" data-ccopy="${name}" title="Click to copy the name for the TP search"><div class="crow"><span class="cname">${name}</span>${drill(n)}${srcBtn(n)}${bar(n.have, n.need)}</div>${srcAfter(n)}</td>`;
   }
   // How a step is made, as icons: ✓ ready · forge / vendor / hammer + discipline · ×N per craft · shuffle = other recipe
   function howHTML(n) {
@@ -296,7 +297,7 @@
   }
   function stepCell(n) {
     // Same shape as a material row: name, then have / need with a bar, then how it's made.
-    return `<td class="step${n.ready ? ' ready' : ''}" rowspan="${leaves(n)}"><div class="cn-in">
+    return `<td class="step${n.ready ? ' ready' : ''}${got(n)}" rowspan="${leaves(n)}"><div class="cn-in">
       <div class="cname"><b>${esc(nm(n.id))}</b>${n.id === focus().id ? '' : drill(n)}</div>
       <div class="crow">${bar(n.have, n.need)}</div>
       <div class="cn-s">${howHTML(n)}</div></div></td>`;
@@ -304,24 +305,17 @@
   // Phones: the same tree as an indented outline, the finished item at the top, each step's inputs under it.
   function treeHTML(root) {
     const node = (n) => {
-      if (n.sum) return `<div class="tleaf sum" title="${n.sum === 1 ? 'Input' : `All ${n.sum} inputs`} on hand">✓ ${n.sum > 1 ? '×' + n.sum : ''}</div>`;
       const name = esc(nm(n.id));
-      if (!n.kids.length) return `<div class="tleaf" data-ccopy="${name}" title="Click to copy the name for the TP search">${icon(n.id)}<span class="cname">${name}</span>${drill(n)}${srcBtn(n)}${bar(n.have, n.need)}</div>${srcAfter(n)}`;
-      return `<details class="tnode" open><summary class="tstep${n.ready ? ' ready' : ''}"><div class="crow">${icon(n.id)}<span class="cname"><b>${name}</b></span>${drill(n)}${bar(n.have, n.need)}</div>`
+      if (!n.kids.length) return `<div class="tleaf${got(n)}" data-ccopy="${name}" title="Click to copy the name for the TP search">${icon(n.id)}<span class="cname">${name}</span>${drill(n)}${srcBtn(n)}${bar(n.have, n.need)}</div>${srcAfter(n)}`;
+      return `<details class="tnode" open><summary class="tstep${n.ready ? ' ready' : ''}${got(n)}"><div class="crow">${icon(n.id)}<span class="cname"><b>${name}</b></span>${drill(n)}${bar(n.have, n.need)}</div>`
         + `<div class="cn-s">${howHTML(n)}</div></summary><div class="tkids">${n.kids.map(node).join('')}</div></details>`;
     };
-    return `<div class="ctree">${node(prune(root))}</div>`;
+    return `<div class="ctree">${node(root)}</div>`;
   }
-  // Materials you already have enough of leave the table (they're listed under "Already on hand"),
-  // and a step with every input on hand keeps one summary row, so the table only shows what's left.
-  function prune(n) {
-    if (!n.kids.length) return n.rem ? n : null;
-    const kids = n.kids.map(prune).filter(Boolean);
-    return Object.assign({}, n, { kids: kids.length ? kids : [{ id: 'sum' + n.id, sum: n.kids.length, kids: [] }] });
-  }
+  // Every input stays in the table, owned or not, so you can see what goes into each step; its
+  // background says how much of it you have. (A step you already hold has no inputs: you don't need them.)
   function tableHTML(root) {
     const rows = [];
-    root = prune(root);
     const gap = (w, h) => w > 0 ? `<td class="gap" colspan="${w}"${h > 1 ? ` rowspan="${h}"` : ''}></td>` : '';
     const emit = (n, parentH, after) => {
       const h = height(n), seg = (n.kids.length ? stepCell(n) : ingCell(n)) + gap(parentH - h - 1, leaves(n)) + after;

@@ -376,7 +376,10 @@ button.link.ver:hover { color: var(--accent); }
 .ctable .ing { white-space: nowrap; cursor: copy; min-width: 300px; }
 .ctable tr:nth-child(even) .ing { background: var(--panel-2); }   /* striped material rows */
 .ctable .ing:hover { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
-.ctable .ing.sum { color: var(--good); cursor: default; font-size: 12px; }
+/* how much of a row you have: green all, gold some (over the striping) */
+.ctable tr td.ok, .ctable tr:nth-child(even) td.ok, .ctree .tleaf.ok:nth-child(n), .ctree .tstep.ok { background: color-mix(in srgb, var(--good) 24%, var(--panel)); }
+.ctable tr td.part, .ctable tr:nth-child(even) td.part, .ctree .tleaf.part:nth-child(n), .ctree .tstep.part { background: color-mix(in srgb, var(--accent) 16%, var(--panel)); }
+.ok .cbar i { background: var(--good); }
 .crow { display: flex; align-items: center; gap: 8px; }
 .cname { flex: 1; }
 .cbar { flex: none; width: 70px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
@@ -533,7 +536,6 @@ button.icon { padding: 4px 9px; min-width: 34px; }
 .ctree .tstep .cn-s { margin-left: 26px; }
 .ctree .tleaf { display: flex; align-items: center; gap: 8px; padding: 3px 2px; cursor: copy; border-radius: 4px; }
 .ctree .tleaf:nth-child(even) { background: var(--panel-2); }
-.ctree .tleaf.sum { color: var(--good); cursor: default; }
 .ctree .cname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctree .crow { gap: 6px; }
 @media (max-width: 600px) {

@@ -391,7 +391,7 @@ button.link.ver:hover { color: var(--accent); }
 .ctable .gap { background: var(--panel); }
 .ctable .step { width: 190px; min-width: 190px; padding: 4px 8px; background: var(--panel); }
 .ctable .step.ready { box-shadow: inset 3px 0 0 var(--accent); }
-.cready { display: inline-block; min-width: 16px; padding: 0 4px; border-radius: 8px; text-align: center; font-weight: 700; font-size: 11px; color: var(--panel); background: var(--good); }
+.cready { color: var(--good); }
 .cn-in { position: sticky; top: 48px; }   /* a tall step keeps its label in view while you scroll its inputs */
 .cn-s { font-size: 11px; color: var(--muted); margin-top: 2px; }
 .ci { width: 18px; height: 18px; border-radius: 3px; flex: none; }

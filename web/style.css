@@ -637,3 +637,9 @@ svg.fchart { display: block; width: 100%; max-width: 760px; height: auto; margin
 .fline .flinks { display: flex; gap: 8px; }
 #tp.fav-tab #tp-sort, #tp.fav-tab .plan-only { display: none !important; }
 .fpos .ob { margin-left: auto; font-size: 11px; }
+/* Trading Post views: Mine / Invest / Flip */
+#tp:not(.view-invest) .invest-only { display: none !important; }
+.subtabs .n.bad { background: color-mix(in srgb, #e07a5f 30%, var(--panel)); color: #ffb3a0; }
+.tdg.watch > h3 { color: #e8c547; }
+.tdg.rest > h3 { color: var(--muted); }
+.ohead .grow { flex: 1; }

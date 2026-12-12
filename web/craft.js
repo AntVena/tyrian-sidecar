@@ -117,20 +117,22 @@
   }
 
   const pick = (id) => { const rs = (!NO_EXPAND.has(id) && R.rec[id]) || []; return rs.length ? rs[Math.min(S.craftAlt[id] || 0, rs.length - 1)] : null; };
-  // Fetch recipes only for steps you still need (after what you own), one tree level per round.
+  // Fetch recipes only for steps you still need (after what you own), one tree level per round, all the
+  // way down: the table shows three levels, but the shopping list totals the base materials of the whole
+  // thing. Recipes are cached, so this reads the wiki once per recipe, not per visit.
   async function resolveTree(root, qty) {
     await itemInfo([root]);
     for (let d = 0; d < MAX_DEPTH; d++) {
       const open = new Set();
       const find = (n) => { if (n.unread) open.add(n.id); n.kids.forEach(find); };
-      find(build(root, qty, true));
+      find(build(root, qty, true, true));
       if (!open.size) break;
       st(`Reading recipes… (level ${d + 1})`);
       await recipes([...open]);
     }
     // Names, icons and tradeability for everything in the tree, in one go.
     const all = new Set(); const add = (n) => { all.add(n.id); n.kids.forEach(add); };
-    add(build(root, qty, true));
+    add(build(root, qty, true, true));
     for (const id of all) for (const r of R.rec[id] || []) for (const x of r.ins) all.add(x.id);
     await itemInfo([...all]);
     saveR();
@@ -401,11 +403,12 @@
   function render() {
     if (!R) return;
     renderFavs();
-    const f = focus(), root = build(f.id, f.q);
+    // the table stops three levels down; the shopping list and on-hand list count the whole recipe's base materials
+    const f = focus(), root = build(f.id, f.q), all = build(f.id, f.q, false, true);
     box.innerHTML = rootHead(root) + (root.rem === 0
       ? `<p class="cdone" title="You have it: nothing left to craft">✓ ${esc(nm(root.id))}${root.need > 1 ? ` ×${root.need}` : ''}</p>`
       : !root.kids.length ? `<p class="muted" title="No recipe on the wiki">∅ ${esc(nm(root.id))}</p>`
-      : `<div class="cfolds">${missingHTML(root)}${onHandHTML(root)}</div>` + (narrow.matches ? treeHTML(root) : tableHTML(root)));
+      : `<div class="cfolds">${missingHTML(all)}${onHandHTML(all)}</div>` + (narrow.matches ? treeHTML(root) : tableHTML(root)));
     for (const d of box.querySelectorAll('[data-fold]')) d.addEventListener('toggle', () => { S[d.dataset.fold] = d.open; store.save(); });
     st(OWN ? OWN.note : '');
   }

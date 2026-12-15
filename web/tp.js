@@ -268,7 +268,80 @@
     const life = (f) => (f >= 0.95 ? 0.5 : Math.min(24, 1 / Math.max(f, 1 / 24)));  // f = chance per hour it changes
     const perH = sold / W, topH = life(moved / W);
     const sPerH = sSold / W, lowH = life(sMoved / W);
-    return { v: 2, ts: Date.now(), perH, topH, est: Math.max(1, perH * topH), sPerH, lowH, sEst: Math.max(1, sPerH * lowH) };
+    const fd = { v: 2, ts: Date.now(), perH, topH, est: Math.max(1, perH * topH), sPerH, lowH, sEst: Math.max(1, sPerH * lowH) };
+    if (slow()) fd.days = await fetchDays(id);
+    return fd;
+  }
+  // 120 days of each day's range, oldest first: [lowest top bid, highest top bid, lowest listing, highest listing]
+  async function fetchDays(id) {
+    const ymd = (t) => new Date(t).toISOString().slice(0, 10);
+    const rows = (await dwJSON(`${DW}/v2/history/json?itemID=${id}&start=${ymd(Date.now() - 120 * DAY)}&end=${ymd(Date.now() + DAY)}&fields=date,buy_price_min,buy_price_max,sell_price_min,sell_price_max`)) || [];
+    rows.sort((a, b) => (a.date < b.date ? -1 : 1));
+    return rows.filter((r) => r.buy_price_min > 0 && r.buy_price_max > 0 && r.sell_price_min > 0 && r.sell_price_max > 0)
+      .map((r) => [r.buy_price_min, r.buy_price_max, r.sell_price_min, r.sell_price_max]);
+  }
+  // How often you check the TP, in checks a day. Below one a day (every 2 days up to once a month)
+  // flips are read through a patient lens: see patient().
+  const checks = () => +S.tpChecks || 2;
+  const slow = () => checks() < 1;
+  const span = () => Math.round(1 / Math.min(1, checks()));             // days between checks
+  const spanTxt = () => ({ 2: '2d', 7: 'wk', 14: '2wk', 30: 'mo' }[span()] || span() + 'd');
+  const fillOk = (f) => f && (f.none || (f.v === 2 && (!slow() || f.days))) && Date.now() - f.ts < FILL_TTL;
+
+  // ---- patient orders: checking every few days up to once a month ----------------------------
+  // Being outbid for an hour doesn't matter here: a buy order stays up until your next check and
+  // fills whenever the top bid sinks to it; a listing sells whenever the cheapest listing climbs to
+  // it. From 120 days of each day's lowest and highest top bid and listing, each measured against
+  // that week's usual price (so a price that has drifted doesn't skew it), this picks the bid and
+  // listing that make the most per period while each price is still reached at least HITS times
+  // between checks (on 75% of days for a 2-day span). On a day the price reaches yours, the share of
+  // the day it spends there is guessed from where your price sits in the day's range, and you get a
+  // quarter of what trades then (patient bids queue at the same prices), using the slower side's
+  // daily volume, never more than a quarter of a day's volume.
+  const HITS = 3;
+  const PAT = new Map();
+  function patient(o, fd) {
+    const T = span(), key = `${T}:${fd.ts}:${o.buy}:${o.sell}`, memo = PAT.get(o.id);
+    if (memo && memo.key === key) return memo.r;
+    const r = patientRaw(o, fd.days || [], T);
+    PAT.set(o.id, { key, r });
+    return r;
+  }
+  function patientRaw(o, days, T) {
+    const N = days.length; if (N < 30) return null;
+    const med = (a) => { const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; };
+    const rows = days.map((d, i) => {
+      const wk = days.slice(Math.max(0, i - 6), i + 1);
+      const rb = med(wk.map((w) => w[1])), rs = med(wk.map((w) => w[2]));   // the week's usual top bid / cheapest listing
+      return { bLo: d[0] / rb, bHi: d[1] / rb, sLo: d[2] / rs, sHi: d[3] / rs, rb, rs };
+    });
+    const now = rows[N - 1], vol = Math.min(o.sold7, o.bsold7 || o.sold7) / 7, need = Math.min(HITS, T * 0.75);
+    // per price ratio: price reached on how many days per period, and how many you'd get per period
+    const side = (r, buy) => {
+      let hit = 0, share = 0;
+      for (const d of rows) {
+        const lo = buy ? d.bLo : d.sLo, hi = buy ? d.bHi : d.sHi;
+        if (buy ? lo > r : hi < r) continue;
+        hit++;
+        share += hi > lo ? Math.min(1, Math.max(0.05, buy ? (r - lo) / (hi - lo) : (hi - r) / (hi - lo))) : 1;
+      }
+      return { hits: (hit / N) * T, qty: Math.min((share / N) * 0.25, 0.25) * vol * T };
+    };
+    const uniq = (a) => [...new Set(a.map((x) => Math.round(x * 1000) / 1000))];
+    const bids = uniq(rows.map((d) => d.bLo)).map((r) => ({ r, P: Math.min(o.buy, Math.floor(r * now.rb)), ...side(r, true) })).filter((c) => c.hits >= need && c.P > 0);
+    const asks = uniq(rows.map((d) => d.sHi)).map((r) => ({ r, Q: Math.max(o.sell, Math.ceil(r * now.rs)), ...side(r, false) })).filter((c) => c.hits >= need);
+    let best = null;
+    for (const b of bids) for (const s of asks) {
+      const each = Math.round(TAX * s.Q - b.P), qty = Math.floor(Math.min(b.qty, s.qty));
+      if (each <= 0 || qty < 1) continue;
+      const profit = qty * each;
+      if (!best || profit > best.profit) best = { b, s, each, qty, profit };
+    }
+    if (!best) return null;
+    const { b, s, each, qty, profit } = best;
+    return { T, P: b.P, Q: s.Q, each, qty, profit, capital: qty * b.P, roi: each / b.P, hitsB: b.hits, hitsS: s.hits,
+      canBuy: Math.floor(b.qty), canSell: Math.floor(s.qty),
+      buyDays: Math.max(1, Math.round((qty / b.qty) * T)), sellDays: Math.max(1, Math.round((qty / s.qty) * T)) };
   }
   const rate = (x) => (x >= 10 ? Math.round(x).toLocaleString() : x.toFixed(1));
   const lifeTxt = (hrs) => (hrs < 1 ? 'under an hour' : hrs >= 24 ? 'a day or more' : `~${Math.round(hrs)}h`);
@@ -316,7 +389,7 @@
   }
   function paintFillFor(id) {
     const fd = FILL[id];
-    if (!(fd && (fd.none || fd.v === 2) && Date.now() - fd.ts < FILL_TTL)) return false;
+    if (!fillOk(fd)) return false;
     document.querySelectorAll(`#tp-list .fill[data-fill="${id}"]`).forEach((el) => {
       el.innerHTML = fd.none ? fillHTML(null) : fillHTML(fd, +el.dataset.profit);
       const act = el.closest('.tpi') && el.closest('.tpi').querySelector('.act');
@@ -409,9 +482,13 @@
 
   // gold: profit each x units that change hands per day (whichever side is slower) = size of the opportunity
   // realistic: what one buy order actually makes = profit each x how many fill before you're outbid.
-  const freshFill = (o) => { const f = FILL[o.id]; return f && !f.none && f.v === 2 && Date.now() - f.ts < FILL_TTL ? f : null; };
+  const freshFill = (o) => { const f = FILL[o.id]; return fillOk(f) && !f.none ? f : null; };
   const proxyEst = (o) => (Math.min(o.sold7, o.bsold7 || o.sold7) / 7 / 24) * 6;   // until estimated: ~6h of fills
-  const perOrder = (o) => { const f = freshFill(o); return o.profit * niceCount(f ? f.est : proxyEst(o)); };
+  const perOrder = (o) => {
+    const f = freshFill(o);
+    if (f && slow() && o.kind === 'steady') { const z = patient(o, f); return z ? z.profit : 0; }
+    return o.profit * niceCount(f ? f.est : proxyEst(o));
+  };
   const buyNow = (o) => o.kind === 'steady' || !o.buyWin;
   const SORTS = {
     real: (a, b) => (buyNow(b) - buyNow(a)) || perOrder(b) - perOrder(a),
@@ -427,8 +504,9 @@
   // so a slower season (or other sellers) still leaves room to get out before the price drops.
   // Set in the toolbar ("Plan to sell"); 70% by default.
   const sellBuf = () => (+S.tpSellBuf > 0 && +S.tpSellBuf <= 1 ? +S.tpSellBuf : 0.7);
+  // Seasonal sizing has no patient lens yet: checks less often than daily count as once a day there.
   const dayRates = (fd) => {
-    const c = +S.tpChecks || 2;
+    const c = Math.max(1, checks());
     return { buyDay: Math.min(niceCount(fd.est) * c, fd.perH * 24 * 0.25), sellDay: Math.min(niceCount(fd.sEst) * c, fd.sPerH * 24 * 0.25) };
   };
   // Seasonal: how many to buy so the whole lot can be bought in the buy window AND sold, with the
@@ -446,6 +524,10 @@
   }
   function capacity(o) {
     const fd = freshFill(o); if (!fd || o.profit <= 0) return null;
+    if (o.kind === 'steady' && slow()) {             // one patient cycle: bid until the next check, then list
+      const z = patient(o, fd); if (!z) return null;
+      return { qty: z.qty, perDay: z.qty / z.T, buyDays: z.T, capital: z.capital, profit: z.profit, steady: true, patient: z };
+    }
     if (o.kind === 'steady') {                       // a week of flipping, ~2 days of stock in flight
       const { buyDay, sellDay } = dayRates(fd);
       const perDay = Math.floor(Math.min(buyDay, sellDay)); if (perDay < 1) return null;
@@ -480,6 +562,10 @@
     const p = o.plan; if (!p) return '';
     const per = p.perDay >= 10 ? Math.round(p.perDay).toLocaleString() : p.perDay.toFixed(1);
     const part = p.partial ? ' <span class="chip warn" title="Budget-limited">½ budget</span>' : '';
+    if (p.patient) {
+      const z = p.patient;
+      return `<div class="planl" title="Your plan: a buy order for ${p.qty.toLocaleString()} at ${esc(coinsTxt(z.P))} left up until your next check (~${z.T} days), then listed at ${esc(coinsTxt(z.Q))}; ~${esc(coinsTxt(sv(p.capital)))} in, profit per ${z.T}-day cycle">${ic('buy')} ${p.qty.toLocaleString()} ≤ ${coins(z.P)} → ${ic('sell')} ${coins(z.Q)} · ${ic('coins')} ${coins(sv(p.capital))} → <b class="pg">+${coins(sv(p.profit))}</b>/${spanTxt()}${part}</div>`;
+    }
     return p.steady
       ? `<div class="planl" title="Your plan: flip ~${per} a day for a week (${p.qty.toLocaleString()} total) with ~${esc(coinsTxt(sv(p.capital)))} tied up in stock">${ic('held')} ${per}/d × 7d · ${ic('coins')} ${coins(sv(p.capital))} → <b class="pg">+${coins(sv(p.profit))}</b>/wk${part}</div>`
       : `<div class="planl" title="Your plan: buy ${p.qty.toLocaleString()} over ~${p.buyDays} days (~${per} a day)">${ic('held')} ${p.qty.toLocaleString()} · ${p.buyDays}d · ${ic('coins')} ${bigCoins(sv(p.capital))} → <b class="pg">+${bigCoins(sv(p.profit))}</b>${part}</div>`;
@@ -565,7 +651,7 @@
       const g = (c) => bigCoins(sv(c));
       const pq = P.rows.reduce((t, o) => t + (o.plan.steady ? 0 : o.plan.qty), 0), pi = P.rows.reduce((t, o) => t + (o.plan.steady ? 0 : o.plan.capital), 0);
       const idle = P.budget - P.invested > 10000 && !need.length;
-      planHead = `<div class="plansum" title="Plan for ${esc(coinsTxt(sv(P.budget)))}: ${P.rows.length} items, ${esc(coinsTxt(sv(P.invested)))} invested${pq ? ` (seasonal avg ${esc(coinsTxt(Math.round(pi / pq)))}/item)` : ''} → ≈ ${esc(coinsTxt(sv(P.profit)))} expected profit. Seasonal profits arrive when you sell; flip profits are per week.">`
+      planHead = `<div class="plansum" title="Plan for ${esc(coinsTxt(sv(P.budget)))}: ${P.rows.length} items, ${esc(coinsTxt(sv(P.invested)))} invested${pq ? ` (seasonal avg ${esc(coinsTxt(Math.round(pi / pq)))}/item)` : ''} → ≈ ${esc(coinsTxt(sv(P.profit)))} expected profit. Seasonal profits arrive when you sell; flip profits are per ${slow() ? `${span()}-day cycle (bid until your next check, then list)` : 'week'}.">`
         + `${ic('budget')} <b>${g(P.budget)}</b> → <b>${P.rows.length}</b> items · ${g(P.invested)} in → <b class="pg">+${g(P.profit)}</b>`
         + `${need.length ? ` <span class="chip warn" title="Still estimating order sizes for ${need.length} more items; the plan will update">sizing ${need.length}</span>` : ''}`
         + `${idle ? ` <span class="chip bad" title="${esc(coinsTxt(sv(P.budget - P.invested)))} can't be put to work with ${+S.tpSlots || 10} items at this checking rate (they only absorb ~${esc(coinsTxt(sv(P.room)))}): juggle more items or check more often">idle ${g(P.budget - P.invested)}</span>` : ''}</div>`;
@@ -778,7 +864,35 @@
       ${favNote(o)}
       <div data-scard="${o.id}" data-skind="flip">${flipCardInner(o, freshFill(o))}</div></div>`;
   }
+  // Patient lens (checking every few days to once a month): a standing bid at a price the top bid
+  // sank to at least 3 times per period, then a listing at a price the cheapest listing rose to as often.
+  function patientCardInner(o, fd) {
+    const z = patient(o, fd), p = o.plan && o.plan.patient ? o.plan : null;
+    const qty = p ? p.qty : z && z.qty, T = span(), per = `<small>/${spanTxt()}</small>`;
+    const hitsTxt = (h) => (h >= 10 ? Math.round(h) : h.toFixed(1).replace(/\.0$/, ''));
+    if (!z) {
+      return `<div class="small muted"><span title="In the last 4 months no bid and listing pair is each reached ${Math.min(HITS, T * 0.75)}+ times every ${T} days and still pays after fees">✗ ${Math.min(HITS, T * 0.75)}×/${spanTxt()}</span></div>`;
+    }
+    const money = moneyHTML(sv(p ? p.capital : z.capital), sv(p ? p.profit : z.profit),
+      `Gold your buy order holds → profit once it fills and sells, after the 15% fees: a ${T}-day cycle (bid until your next check, then list)`,
+      z.P, z.each, `Per item: your bid → profit after fees (+${Math.round(z.roi * 100)}%; ${Math.round((o.buy - z.P) / o.buy * 100)}% under today's top bid)`, per);
+    const buy = `<div class="side buy"><div class="sh when-buy" title="Standing buy order: leave it up until your next check">${ic('buy')} bid</div>
+      <div class="big" title="How many to order">${qty.toLocaleString()}</div>
+      <div title="Bid price (today's top bid: ${esc(coinsTxt(o.buy - 1))})">≤ ${coins(z.P)}</div>
+      <div class="muted" title="The top bid sank to your price on ~${hitsTxt(z.hitsB)} days per ${T} (last 4 months); the order should fill in ~${z.buyDays} days">${hitsTxt(z.hitsB)}× · ✓${z.buyDays}d</div></div>`;
+    const sell = `<div class="side sell"><div class="sh when-sell" title="List once it has filled">${ic('sell')} list</div>
+      <div class="big" title="Price to list at (today's cheapest listing: ${esc(coinsTxt(o.sell + 1))})">${coins(z.Q)}</div>
+      <div title="List them all at once">× ${qty.toLocaleString()}</div>
+      <div class="muted" title="The cheapest listing rose to your price on ~${hitsTxt(z.hitsS)} days per ${T} (last 4 months); they should all sell in ~${z.sellDays} days">${hitsTxt(z.hitsS)}× · ✓${z.sellDays}d</div></div>`;
+    const top = Math.max(z.canBuy, z.canSell, 1), pc = (x) => Math.min(100, (x / top) * 100).toFixed(1);
+    const lim = z.canSell < z.canBuy ? 'sell' : 'buy';
+    const bal = `<div class="bal" title="Bar = what should sell at your listing price per ${T} days. Green line = what should fill at your bid. You order the smaller of the two.">
+      <div class="bar"><i class="cansell" style="width:${pc(z.canSell)}%"></i><i class="canbuy" style="width:${pc(z.canBuy)}%"></i><i class="qty" style="left:${pc(qty)}%"></i></div>
+      <div class="small muted" title="${qty.toLocaleString()} per ${T}-day cycle · ${lim}-limited · the gap paid in ${o.good} of ${o.n} weeks"><b>${qty.toLocaleString()}</b>${per} · ${lim}-limited · wks ${o.good}/${o.n}${p && p.partial ? ' <span class="chip warn" title="Budget-limited">½ budget</span>' : ''}</div></div>`;
+    return `${money}<div class="sides">${buy}<div class="arrow">→</div>${sell}</div>${bal}`;
+  }
   function flipCardInner(o, fd) {
+    if (fd && slow()) return patientCardInner(o, fd);
     const cap = fd ? capacity(o) : null, p = o.plan && o.plan.steady ? o.plan : cap;
     const n = fd ? niceCount(fd.est) : null, per = fd ? Math.min(niceCount(fd.sEst), n) : null;
     const r = fd ? dayRates(fd) : null;

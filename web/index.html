@@ -127,8 +127,8 @@
     </div>
     <div class="toolbar plan-only ideas-only">
       <label class="small" title="Budget in gold"><i data-ic="budget"></i> <input id="tp-budget" type="number" min="1" step="10" style="width:70px">g</label>
-      <label class="small" title="How often I check the TP: each time you can re-place a buy order at the top (and relist sells)">Checks
-        <select id="tp-checks"><option value="1">1×/d</option><option value="2">2×/d</option><option value="4">4×/d</option><option value="8">8×/d</option></select></label>
+      <label class="small" title="How often I check the TP. Daily or more: re-place a buy order at the top and relist each time. Every 2 days to once a month: flips become a standing bid at a price the market dips to 3+ times between checks, then a listing it rises to as often (Invest counts these as once a day)">Checks
+        <select id="tp-checks"><option value="8">8×/d</option><option value="4">4×/d</option><option value="2">2×/d</option><option value="1">1×/d</option><option value="0.5">1×/2d</option><option value="0.143">1×/wk</option><option value="0.0714">1×/2wk</option><option value="0.0333">1×/mo</option></select></label>
       <label class="small" title="Juggle up to: how many different items you're willing to keep orders/listings going for">Items
         <select id="tp-slots"><option value="5">5</option><option value="10">10</option><option value="20">20</option><option value="50">50</option></select></label>
     </div>

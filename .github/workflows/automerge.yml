@@ -1,0 +1,69 @@
+# Merges a pull request as soon as its CI passes, and in the same run releases the merge commit
+# when the pull request raised VERSION. Only pull requests from branches of this repository (not
+# forks) and not drafts; a pull request that got a new push after CI started waits for its own run.
+#
+# Just before merging, VERSION is checked again against main as it is then (see
+# scripts/version-new.sh): two pull requests can't both release 1.18.0, the second one fails here
+# and gets a comment. One merge runs at a time, and the release is built from the merge commit
+# itself (release.yml with `ref`), so nothing that lands on main in the meantime slips into it.
+name: Auto-merge
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+concurrency: automerge
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.m.outputs.sha }}
+      release: ${{ steps.v.outputs.release }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - id: pr
+        name: Find the pull request CI just passed
+        run: |
+          pr=$(gh api "repos/$REPO/pulls?head=${REPO%%/*}:$BRANCH&state=open" \
+            --jq '[.[] | select(.draft | not)][0] // empty | "\(.number) \(.head.sha) \(.base.ref)"')
+          [ -n "$pr" ] || { echo "No open, ready pull request for $BRANCH."; exit 0; }
+          set -- $pr
+          [ "$2" = "$SHA" ] || { echo "#$1 has a newer push than this CI run; that run merges it."; exit 0; }
+          { echo "number=$1"; echo "base=$3"; } >> "$GITHUB_OUTPUT"
+      - if: steps.pr.outputs.number
+        uses: actions/checkout@v5
+        with: { ref: "${{ env.SHA }}", fetch-depth: 0 }
+      - id: v
+        if: steps.pr.outputs.number
+        name: VERSION is still new against the base as it is now
+        run: .github/scripts/version-new.sh "origin/${{ steps.pr.outputs.base }}"
+      - id: m
+        if: steps.pr.outputs.number
+        name: Merge
+        run: |
+          sha=$(gh api -X PUT "repos/$REPO/pulls/${{ steps.pr.outputs.number }}/merge" \
+            -f merge_method=squash -f sha="$SHA" --jq .sha)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - if: failure() && steps.pr.outputs.number
+        name: Say why on the pull request
+        run: |
+          gh api "repos/$REPO/issues/${{ steps.pr.outputs.number }}/comments" -f body="Auto-merge stopped: \
+          ${{ steps.v.outcome == 'failure' && 'VERSION is no longer new against the base (another merge may have taken it). Bump it to the next version and push.' || 'GitHub refused the merge (likely a conflict with the base). Merge the base in and push.' }} \
+          [Run log](${{ github.server_url }}/$REPO/actions/runs/${{ github.run_id }})"
+  release:
+    needs: merge
+    if: needs.merge.outputs.release == 'true' && needs.merge.outputs.sha != ''
+    uses: ./.github/workflows/release.yml
+    with: { ref: "${{ needs.merge.outputs.sha }}" }
+    secrets: inherit

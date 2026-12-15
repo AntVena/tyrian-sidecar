@@ -1,4 +1,6 @@
-# Publishes a GitHub Release when VERSION changes on main (or when run by hand).
+# Publishes a GitHub Release when VERSION changes on main (or when run by hand). Auto-merge
+# (automerge.yml) calls it straight after merging a pull request, with the merge commit as `ref`,
+# so the release is built from exactly that commit even if something else lands on main meanwhile.
 # Installed apps check the latest release and update themselves from its files (see build.yml):
 #   Tyrian-Sidecar-macOS.zip      macOS app
 #   tyrian-sidecar-linux.tar.gz   Linux, x86_64 and arm64; run tyrian-sidecar/linux/install.sh
@@ -10,6 +12,17 @@ on:
     branches: [main]
     paths: [VERSION]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to release
+        type: string
+        required: true
+    secrets:
+      ANDROID_KEYSTORE:
+        required: false
+      ANDROID_KEYSTORE_PASSWORD:
+        required: false
 permissions:
   contents: write
 concurrency: release
@@ -19,8 +32,10 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
       exists: ${{ steps.v.outputs.exists }}
+      sha: ${{ steps.v.outputs.sha }}
     steps:
       - uses: actions/checkout@v5
+        with: { ref: "${{ inputs.ref }}" }
       - id: v
         env:
           GH_TOKEN: ${{ github.token }}
@@ -28,7 +43,7 @@ jobs:
           v=$(tr -d ' \n' < VERSION)
           echo "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "VERSION must look like 1.2.3, got '$v'"; exit 1; }
           grep -Eq "^version = \"$v\"$" Cargo.toml || { echo "Cargo.toml [workspace.package] version must be $v too"; exit 1; }
-          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "version=$v" >> "$GITHUB_OUTPUT"; echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           if gh release view "v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "v$v is already released; nothing to do."; echo "exists=true" >> "$GITHUB_OUTPUT"
           else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
@@ -36,7 +51,7 @@ jobs:
     needs: check
     if: needs.check.outputs.exists != 'true'
     uses: ./.github/workflows/build.yml
-    with: { release: true }
+    with: { release: true, ref: "${{ needs.check.outputs.sha }}" }
     secrets: inherit
   release:
     needs: [check, build]
@@ -48,11 +63,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           V: ${{ needs.check.outputs.version }}
+          SHA: ${{ needs.check.outputs.sha }}
         run: |
           cd dist
           files="Tyrian-Sidecar-macOS.zip tyrian-sidecar-linux.tar.gz"
           [ -f tyrian-sidecar-android.apk ] && files="$files tyrian-sidecar-android.apk"
           sha256sum $files > SHA256SUMS
           cat SHA256SUMS
-          gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$SHA" \
             --title "Tyrian Sidecar $V" --generate-notes $files SHA256SUMS

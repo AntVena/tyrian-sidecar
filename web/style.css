@@ -671,3 +671,21 @@ button.cmix.on { border: 1px solid var(--accent); color: var(--accent); }
 .csheet.have { color: var(--accent); }
 .csheet.maybe { color: var(--muted); }
 .csheet svg { width: 13px; height: 13px; }
+/* Unlocks: one row per unlock, cheapest item that gives it */
+.usum { display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: center; margin-bottom: 6px; }
+.urows { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--panel); }
+.urow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 2px 12px; padding: 5px 10px; align-items: baseline; font-size: 12.5px; }
+.urow + .urow { border-top: 1px solid var(--line); }
+.urow:hover { background: var(--panel-2); }
+.urow .nm { cursor: copy; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.urow.owned .nm { color: var(--muted); }
+.urow .k { font-size: 11px; }
+.urow .p, .urow .t { text-align: right; white-space: nowrap; }
+.urow .t { font-size: 11px; min-width: 70px; }
+.urow .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; border: 1px solid var(--line); vertical-align: -1px; }
+.umore { display: block; margin: 8px auto 0; }
+@media (max-width: 520px) {
+  .urow { grid-template-columns: minmax(0, 1fr) auto; }
+  .urow .k { grid-row: 2; }
+  .urow .t { grid-row: 2; }
+}

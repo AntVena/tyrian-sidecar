@@ -115,6 +115,7 @@ document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () 
   if (b.dataset.tab === 'timers') renderTimers();
   if (b.dataset.tab === 'tp' && window.tpOpen) window.tpOpen();
   if (b.dataset.tab === 'craft' && window.craftOpen) window.craftOpen();
+  if (b.dataset.tab === 'unlocks' && window.unlocksOpen) window.unlocksOpen();
 }));
 
 // Phones: no window to keep on top; the layout tightens up (style.css, body.mobile).

@@ -1624,7 +1624,7 @@ dependencies = [
 
 [[package]]
 name = "http"
-version = "1.6.0"
+version = "1.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a07dc2d082802d1782faa5b3c8ac252f3a4fc89f51e76c3f37dc2d1a5b857c05"
 dependencies = [
@@ -4546,7 +4546,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "tyrian-core"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "chrono",
  "indexmap 2.14.2",
@@ -4556,7 +4556,7 @@ dependencies = [
 
 [[package]]
 name = "tyrian-sidecar"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",

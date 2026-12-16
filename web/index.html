@@ -14,6 +14,7 @@
     <button class="tab" data-tab="mastery" title="Mastery"><span class="ti"><i data-ic="mastery"></i></span><span class="tl">Mastery</span></button>
     <button class="tab" data-tab="tp" title="Trading Post"><span class="ti"><i data-ic="tp"></i></span><span class="tl">Trading Post</span></button>
     <button class="tab" data-tab="craft" title="Crafting"><span class="ti"><i data-ic="craft"></i></span><span class="tl">Crafting</span></button>
+    <button class="tab" data-tab="unlocks" title="Unlocks"><span class="ti"><i data-ic="unlocks"></i></span><span class="tl">Unlocks</span></button>
   </nav>
   <div class="header-right">
     <button id="ver" class="link ver hidden" title="Check for updates"></button>
@@ -58,7 +59,7 @@
   <section id="mastery" class="panel">
     <div id="key-box" class="card">
       <p class="small keyperms"><i data-ic="key"></i> GW2 API key <span class="chip ok" title="Needed: mastery progress">account</span><span class="chip ok" title="Needed: mastery progress">progression</span>
-        <span class="chip" title="Optional: the Trading Post tab checks your own orders">+ tradingpost</span><span class="chip" title="Optional: exact counts of what you own (Trading Post, Crafting)">+ inventories</span><span class="chip" title="Optional: counts what's in your characters' bags">+ characters</span><span class="chip" title="Optional: Crafting counts wallet currencies">+ wallet</span>
+        <span class="chip" title="Optional: the Trading Post tab checks your own orders">+ tradingpost</span><span class="chip" title="Optional: exact counts of what you own (Trading Post, Crafting)">+ inventories</span><span class="chip" title="Optional: counts what's in your characters' bags">+ characters</span><span class="chip" title="Optional: Crafting counts wallet currencies">+ wallet</span><span class="chip" title="Optional: the Unlocks tab hides dyes, skins, minis and more you already have">+ unlocks</span>
         <a href="#" data-open="https://account.arena.net/applications" title="Make one at account.arena.net/applications. It's stored only on this device.">↗ new key</a></p>
       <div class="row">
         <input id="api-key" type="password" placeholder="XXXXXXXX-XXXX-…" autocomplete="off" spellcheck="false">
@@ -151,6 +152,32 @@
     <p id="c-status" class="small muted"></p>
     <p class="muted small foot" title="Raw materials first; each step spans the inputs it uses, ending with the finished item (on a phone: the finished item on top, each step's inputs under it). What you own is taken off first: materials you have enough of move to ✓ (on hand), and finished steps fold away. Click a material to copy its name for the TP search. What you own and prices come from the official API."><i data-ic="wiki"></i> <a href="#" data-open="https://wiki.guildwars2.com">GW2 wiki</a> · table: Michael Chu, <a href="#" data-open="https://www.cookingforengineers.com">Cooking For Engineers</a> / <a href="#" data-open="https://recipetables.com">recipetables.com</a></p>
   </section>
+  <!-- ============ UNLOCKS ============ -->
+  <section id="unlocks" class="panel">
+    <div id="u-tabs" class="fsub" title="Which kind of unlock"></div>
+    <div class="toolbar">
+      <input id="u-search" type="search" placeholder="Search unlocks…">
+      <select id="u-skin" class="hidden" title="Which kind of skin">
+        <option value="all">All skins</option><option value="Weapon">Weapons</option><option value="Armor">Armour</option><option value="Back">Back</option>
+      </select>
+      <button id="u-refresh" class="ghost icon" title="Fetch prices and check what you own again (Option-click also re-reads which items unlock what)">↻</button>
+    </div>
+    <div class="toolbar">
+      <select id="u-owned" title="Hide what you've already unlocked (needs a key with the unlocks permission)">
+        <option value="hide">Not owned</option><option value="all">Owned too</option>
+      </select>
+      <select id="u-price" title="Price to go by: buy now from the cheapest listing, or place a buy order at the highest bid (cheaper, but you wait)">
+        <option value="sell">Buy now</option><option value="bid">Bid</option>
+      </select>
+      <select id="u-sort" title="Order: Cheapest first gets you the most unlocks for your gold">
+        <option value="cheap">Cheapest</option><option value="pricey">Priciest</option><option value="sold">Most sold</option><option value="name">Name</option>
+      </select>
+      <span class="grow"></span><span id="u-age" class="small muted"></span>
+    </div>
+    <div id="u-list"></div>
+    <p id="u-status" class="small muted"></p>
+    <p class="muted small foot" title="One row per unlock: the cheapest item that gives it. Which item unlocks what: the official GW2 API (dyes, minis, novelties, outfits, gliders, mail carriers, finishers) and each item's default skin (wardrobe). Click a name to copy it for the Trading Post search."><i data-ic="chart"></i> <a href="#" data-open="https://datawars2.ie">DataWars2</a> · GW2 API</p>
+  </section>
 </main>
 
 <div id="toast" class="toast hidden"></div>
@@ -160,5 +187,6 @@
 <script src="app.js"></script>
 <script src="tp.js"></script>
 <script src="craft.js"></script>
+<script src="unlocks.js"></script>
 </body>
 </html>
